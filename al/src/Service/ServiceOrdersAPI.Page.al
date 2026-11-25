@@ -96,6 +96,22 @@ page 72105 "DOPSWHS Service Orders API"
     end;
 
     [ServiceEnabled]
+    procedure recordLocation(serviceItemLineNo: Integer; kind: Text; latitude: Decimal; longitude: Decimal; accuracyMeters: Decimal): Text
+    begin
+        Mgt.RecordLocation(Rec."No.", ResolveLine(serviceItemLineNo), kind, latitude, longitude, accuracyMeters);
+        exit('OK');
+    end;
+
+    /// <summary>The customer e-mail for this order as it would be sent now (kind: 'started' or 'posted'); sends nothing.</summary>
+    [ServiceEnabled]
+    procedure notificationPreview(kind: Text): Text
+    var
+        CustomerNotify: Codeunit "DOPSWHS Service Notification";
+    begin
+        exit(CustomerNotify.PreviewJson(Rec."No.", kind));
+    end;
+
+    [ServiceEnabled]
     procedure setRepairStatus(serviceItemLineNo: Integer; repairStatusCode: Code[10]): Text
     begin
         Mgt.SetRepairStatus(Rec."No.", ResolveLine(serviceItemLineNo), repairStatusCode);

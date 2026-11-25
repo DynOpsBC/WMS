@@ -22,6 +22,34 @@ page 72100 "DOPSWHS Service Setup"
                 field(Signature; Rec."Require Signature") { ApplicationArea = All; Caption = 'Require Signature';  }
                 field(Rounding; Rec."Labor Rounding (Hours)") { ApplicationArea = All; Caption = 'Labor Rounding (Hours)';  }
             }
+            group(TechnicianLocation)
+            {
+                Caption = 'Location';
+                field(RecordLocation; Rec."Record Location")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'The terminal records where it is when the technician starts and finishes a job. The position is written to the service log; the technician is not tracked in between.';
+                }
+            }
+            group(CustomerNotification)
+            {
+                Caption = 'Customer Notification';
+                field(NotifyStart; Rec."Notify Customer on Start")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Sends the customer an e-mail when the technician starts the job. Uses the e-mail address of the service order and the e-mail account set up in Business Central.';
+                }
+                field(NotifyPost; Rec."Notify Customer on Post")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Sends the customer an e-mail with the summary of the service (work done, labor, parts, checklist) when the technician posts the service on the terminal. Internal notes are left out. A service posted in Business Central is sent with Send Summary to Customer on the service order.';
+                }
+                field(NotifyCopy; Rec."Notification Copy E-Mail")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Receives a copy of every customer notification. In a sandbox environment the customer is never e-mailed: only this address receives the message.';
+                }
+            }
         }
     }
     actions

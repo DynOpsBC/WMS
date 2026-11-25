@@ -18,7 +18,8 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         tabledata "Service Item" = R,
         tabledata "Work Type" = R,
         tabledata Location = R,
-        tabledata "DOPSWHS Service Check Question" = R;
+        tabledata "DOPSWHS Service Check Question" = R,
+        tabledata Customer = R;
 
     procedure EnsureSetup()
     var
@@ -83,12 +84,81 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
     procedure CreateServiceOrder(CustomerNo: Code[20]; ServiceItemNo: Code[20]; OrderDescription: Text[100]; PriorityName: Text; AssignToMe: Boolean; SalesOrderNo: Code[20]): Code[20]
     var
         Tech: Record "DOPSWHS Service Technician";
+    begin
+        CurrentTechnician(Tech);
+        exit(InsertServiceOrder(CustomerNo, ServiceItemNo, OrderDescription, PriorityName, AssignToMe, SalesOrderNo, ''));
+    end;
+
+    /// <summary>
+    /// A device alert (IoT, monitoring system) opens a service order for a piece of equipment.
+    /// The caller is an integration account, not a technician. The service item is found by its
+    /// number, or by its serial number when the number is blank. While an order opened by an alert
+    /// is still open for the same service item, further alerts are added to its log instead of
+    /// opening another order; the same alert id sent again changes nothing.
+    /// </summary>
+    procedure CreateServiceOrderFromAlert(ServiceItemNo: Code[20]; SerialNo: Text; AlertText: Text; PriorityName: Text; AlertId: Text): Code[20]
+    var
+        ServiceItem: Record "Service Item";
+        Header: Record "Service Header";
+        ItemLine: Record "Service Item Line";
+        OrderNo: Code[20];
+        AlertKey: Text[100];
+    begin
+        if not ServiceLog.IsServiceEnabled() then
+            Error(ServiceDisabledErr);
+        AlertText := AlertText.Trim();
+        if AlertText = '' then
+            Error(AlertTextRequiredErr);
+        if ServiceItemNo <> '' then
+            ServiceItem.Get(ServiceItemNo)
+        else begin
+            if SerialNo.Trim() = '' then
+                Error(AlertItemRequiredErr);
+            ServiceItem.SetRange("Serial No.", CopyStr(SerialNo.Trim(), 1, MaxStrLen(ServiceItem."Serial No.")));
+            case ServiceItem.Count() of
+                0:
+                    Error(AlertSerialNotFoundErr, SerialNo);
+                1:
+                    ServiceItem.FindFirst();
+                else
+                    Error(AlertSerialAmbiguousErr, SerialNo);
+            end;
+        end;
+        ServiceItem.TestField("Customer No.");
+        AlertKey := CopyStr(AlertId.Trim(), 1, MaxStrLen(AlertKey));
+        // An id that was processed before returns its order, whatever happened to that order since;
+        // alerts wait for each other here, so two arriving together cannot both open an order.
+        OrderNo := ServiceLog.LockAndFindAlert(AlertKey);
+        if OrderNo <> '' then
+            exit(OrderNo);
+        // Without an id every call counts as a new alert; the id is also what marks the order as opened by an alert.
+        if AlertKey = '' then
+            AlertKey := CopyStr(Format(CurrentDateTime(), 0, 9), 1, MaxStrLen(AlertKey));
+
+        ItemLine.SetRange("Document Type", ItemLine."Document Type"::Order);
+        ItemLine.SetRange("Service Item No.", ServiceItem."No.");
+        if ItemLine.FindSet() then
+            repeat
+                if Header.Get(Header."Document Type"::Order, ItemLine."Document No.") then
+                    if (Header."DOPSWHS Alert ID" <> '') and (Header.Status <> Header.Status::Finished) then begin
+                        ServiceLog.AddAlert(Header."No.", ItemLine."Line No.", StrSubstNo(AlertLogTxt, AlertKey, AlertText), AlertKey);
+                        exit(Header."No.");
+                    end;
+            until ItemLine.Next() = 0;
+
+        OrderNo := InsertServiceOrder(ServiceItem."Customer No.", ServiceItem."No.", CopyStr(AlertText, 1, 100), PriorityName, false, '', AlertKey);
+        ServiceLog.AddAlert(OrderNo, 10000, StrSubstNo(AlertLogTxt, AlertKey, AlertText), AlertKey);
+        exit(OrderNo);
+    end;
+
+    local procedure InsertServiceOrder(CustomerNo: Code[20]; ServiceItemNo: Code[20]; OrderDescription: Text[100]; PriorityName: Text; AssignToMe: Boolean; SalesOrderNo: Code[20]; AlertId: Text[100]): Code[20]
+    var
+        Tech: Record "DOPSWHS Service Technician";
         Customer: Record Customer;
         ServiceItem: Record "Service Item";
         Header: Record "Service Header";
         ItemLine: Record "Service Item Line";
     begin
-        CurrentTechnician(Tech);
         if CustomerNo = '' then
             Error(CustomerRequiredErr);
         Customer.Get(CustomerNo);
@@ -113,6 +183,7 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         ServiceLog.Suppress(false);
         Header.Validate(Priority, PriorityValue(PriorityName));
         Header."DOPSWHS Sales Order No." := SalesOrderNo;
+        Header."DOPSWHS Alert ID" := AlertId;
         Header.Modify(true);
 
         ItemLine.Init();
@@ -127,8 +198,10 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         ItemLine.Insert(true);
         ServiceLog.Add(Header."No.", ItemLine."Line No.", Enum::"DOPSWHS Service Log Type"::Created, OrderDescription);
 
-        if AssignToMe then
+        if AssignToMe then begin
+            CurrentTechnician(Tech);
             AllocateResource(Header."No.", ItemLine."Line No.", Tech."Resource No.", LocalToday(), 1, true);
+        end;
         exit(Header."No.");
     end;
 
@@ -218,8 +291,11 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         Tech: Record "DOPSWHS Service Technician";
         StartDate: Date;
         StartTime: Time;
+        FirstStart: Boolean;
     begin
         PrepareItem(ItemLine, OrderNo, SILineNo);
+        // The first start of the order, not of each of its service items.
+        FirstStart := not ServiceLog.HasEntry(OrderNo, Enum::"DOPSWHS Service Log Type"::Started);
         if ItemLine."Starting Date" = 0D then
             ItemLine."Starting Date" := LocalToday();
         if ItemLine."Starting Time" = 0T then
@@ -242,6 +318,39 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
                 Allocation.Modify(true);
             until Allocation.Next() = 0;
         ServiceLog.Add(OrderNo, ItemLine."Line No.", Enum::"DOPSWHS Service Log Type"::Started, '');
+        // Only the first start is announced; resuming after a hold is not.
+        if FirstStart then
+            CustomerNotify.Notify(OrderNo, Enum::"DOPSWHS Service Log Type"::Started);
+    end;
+
+    /// <summary>
+    /// Position of the terminal when the technician starts or finishes a job (Kind: 'start' or
+    /// 'finish'). Written to the service log only; does nothing while the setup switch is off.
+    /// </summary>
+    procedure RecordLocation(OrderNo: Code[20]; SILineNo: Integer; Kind: Text; Latitude: Decimal; Longitude: Decimal; AccuracyMeters: Decimal)
+    var
+        Setup: Record "DOPSWHS Service Setup";
+        Label: Text;
+    begin
+        AssertCanWork(OrderNo);
+        Setup.GetSetup();
+        if not Setup."Record Location" then
+            exit;
+        if (Abs(Latitude) > 90) or (Abs(Longitude) > 180) or ((Latitude = 0) and (Longitude = 0)) then
+            Error(LocationErr);
+        if AccuracyMeters < 0 then
+            AccuracyMeters := 0;
+        case LowerCase(Kind) of
+            'start':
+                Label := LocationStartTxt;
+            'finish':
+                Label := LocationFinishTxt;
+            else
+                Error(LocationKindErr, Kind);
+        end;
+        ServiceLog.AddAt(OrderNo, SILineNo, Enum::"DOPSWHS Service Log Type"::Location,
+            StrSubstNo(LocationLogTxt, Label, Format(Round(Latitude, 0.000001), 0, 9), Format(Round(Longitude, 0.000001), 0, 9), Format(Round(AccuracyMeters, 1), 0, 9)),
+            Round(Latitude, 0.000001), Round(Longitude, 0.000001), Round(AccuracyMeters, 1));
     end;
 
     procedure SetRepairStatus(OrderNo: Code[20]; SILineNo: Integer; RepairStatusCode: Code[10])
@@ -603,6 +712,7 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         ServicePost.PostWithLines(Header, TempLine, Ship, Consume, Invoice);
         Header.Get(Header."Document Type"::Order, OrderNo);
         ServiceLog.Add(OrderNo, 0, Enum::"DOPSWHS Service Log Type"::Posted, StrSubstNo(PostedLogTxt, Header."Last Shipping No."));
+        CustomerNotify.Notify(OrderNo, Enum::"DOPSWHS Service Log Type"::Posted);
         exit(Header."Last Shipping No.");
     end;
 
@@ -908,6 +1018,18 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
 
     var
         ServiceLog: Codeunit "DOPSWHS Service Log";
+        CustomerNotify: Codeunit "DOPSWHS Service Notification";
+        ServiceDisabledErr: Label 'Servis terminali bu şirkette etkin değil.';
+        AlertTextRequiredErr: Label 'Uyarı metni boş olamaz.';
+        AlertItemRequiredErr: Label 'Servis maddesi no veya seri no gönderin.';
+        AlertSerialNotFoundErr: Label '%1 seri numaralı servis maddesi bulunamadı.', Comment = '%1 = Seri no';
+        AlertSerialAmbiguousErr: Label '%1 seri numarası birden fazla servis maddesinde var; servis maddesi no gönderin.', Comment = '%1 = Seri no';
+        AlertLogTxt: Label 'Uyarı %1: %2', Comment = '%1 = Uyarı kimliği, %2 = Uyarı metni';
+        LocationErr: Label 'Geçersiz konum.';
+        LocationKindErr: Label 'Geçersiz konum türü: %1.', Comment = '%1 = Tür';
+        LocationStartTxt: Label 'Başlangıç konumu';
+        LocationFinishTxt: Label 'Bitiş konumu';
+        LocationLogTxt: Label '%1: %2, %3 (±%4 m)', Comment = '%1 = Başlangıç/Bitiş, %2 = Enlem, %3 = Boylam, %4 = Doğruluk';
         GeneralFaultTok: Label 'GENEL', Locked = true;
         FaultCodeErr: Label '%1 arıza kodu, %2 arıza alanı ve %3 belirtisi için tanımlı değil. BC''de Arıza Kodları sayfasından tanımlayın veya başka bir seçim yapın.', Comment = '%1 = Arıza kodu, %2 = Arıza alanı kodu, %3 = Belirti kodu';
         AssignedLogTxt: Label '%1 · %2 · %3 saat', Comment = '%1 = Teknisyen adı, %2 = Tarih, %3 = Planlanan saat';

@@ -19,4 +19,7 @@ enum 72100 "DOPSWHS Service Log Type"
     value(13; Attachment) { Caption = 'Attachment'; }
     value(14; "Line Deleted") { Caption = 'Line Deleted'; }
     value(15; Checklist) { Caption = 'Checklist'; }
+    value(16; Location) { Caption = 'Location'; }
+    value(17; Alert) { Caption = 'Device Alert'; }
+    value(18; Notification) { Caption = 'Customer Notification'; }
 }

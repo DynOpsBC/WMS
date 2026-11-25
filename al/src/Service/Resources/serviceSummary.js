@@ -53,7 +53,7 @@
   // Steps of the job read as a timeline; typed texts read as notes.
   var NOTE_TYPES = { Note: 1, 'Fault Note': 1, 'Resolution Note': 1, 'Internal Note': 1, 'Order Description': 1, Created: 1, Checklist: 1 };
   // Internal notes stay on the office screen; printed and copied summaries go to the customer.
-  var INTERNAL_TYPES = { 'Internal Note': 1 };
+  var INTERNAL_TYPES = { 'Internal Note': 1, Location: 1, Notification: 1 };
 
   var state = { locale: 'tr', data: null };
   var els = {};

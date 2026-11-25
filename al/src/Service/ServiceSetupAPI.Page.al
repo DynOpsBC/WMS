@@ -27,6 +27,7 @@ page 72118 "DOPSWHS Service Setup API"
                 field(requireSignature; Rec."Require Signature") { Caption = 'requireSignature'; }
                 field(laborRoundingHours; Rec."Labor Rounding (Hours)") { Caption = 'laborRoundingHours'; }
                 field(defaultWorkTypeCode; Rec."Default Work Type Code") { Caption = 'defaultWorkTypeCode'; }
+                field(recordLocation; Rec."Record Location") { Caption = 'recordLocation'; }
                 field(isTechnician; isTechnicianValue) { Caption = 'isTechnician'; }
                 field(myResourceNo; myResourceNoValue) { Caption = 'myResourceNo'; }
                 field(myResourceName; myResourceNameValue) { Caption = 'myResourceName'; }
@@ -58,6 +59,20 @@ page 72118 "DOPSWHS Service Setup API"
         Mgt: Codeunit "DOPSWHS Service Terminal Mgt";
     begin
         exit(Mgt.CreateServiceOrder(customerNo, serviceItemNo, CopyStr(description, 1, 100), priority, assignToMe, salesOrderNo));
+    end;
+
+    /// <summary>
+    /// A device or monitoring system reports a problem on a piece of equipment (IoT alert): opens a
+    /// service order for the service item, found by its number or its serial number. Returns the
+    /// service order no. A repeated alert for equipment that already has an open alert job is added
+    /// to that job instead of opening a second one.
+    /// </summary>
+    [ServiceEnabled]
+    procedure createServiceOrderFromAlert(serviceItemNo: Code[20]; serialNo: Text; alertText: Text; priority: Text; alertId: Text): Text
+    var
+        Mgt: Codeunit "DOPSWHS Service Terminal Mgt";
+    begin
+        exit(Mgt.CreateServiceOrderFromAlert(serviceItemNo, serialNo, alertText, priority, alertId));
     end;
 
     trigger OnAfterGetRecord()

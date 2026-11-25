@@ -31,6 +31,8 @@ page 72125 "DOPSWHS Service Log"
                 field("Customer No."; Rec."Customer No.") { ApplicationArea = All; Visible = false; ToolTip = 'The customer of the service order.'; }
                 field("Service Item No."; Rec."Service Item No.") { ApplicationArea = All; Visible = false; ToolTip = 'The service item the entry is about.'; }
                 field("Entry No."; Rec."Entry No.") { ApplicationArea = All; Visible = false; ToolTip = 'The number of the log entry.'; }
+                field(Latitude; Rec.Latitude) { ApplicationArea = All; Visible = false; BlankZero = true; ToolTip = 'Latitude of the terminal when the job was started or finished.'; }
+                field(Longitude; Rec.Longitude) { ApplicationArea = All; Visible = false; BlankZero = true; ToolTip = 'Longitude of the terminal when the job was started or finished.'; }
             }
         }
     }
@@ -71,6 +73,21 @@ page 72125 "DOPSWHS Service Log"
                     Summary.Run();
                 end;
             }
+            action(ShowOnMap)
+            {
+                ApplicationArea = All;
+                Caption = 'Show on Map';
+                Image = Map;
+                Enabled = HasLocation;
+                ToolTip = 'Open the position of the selected location entry on a map.';
+
+                trigger OnAction()
+                begin
+                    if (Rec.Latitude = 0) and (Rec.Longitude = 0) then
+                        exit;
+                    Hyperlink(StrSubstNo(MapUrlTok, Format(Rec.Latitude, 0, 9), Format(Rec.Longitude, 0, 9)));
+                end;
+            }
             action(ServiceOrder)
             {
                 ApplicationArea = All;
@@ -97,6 +114,7 @@ page 72125 "DOPSWHS Service Log"
                 actionref(ServiceSummary_Promoted; ServiceSummary) { }
                 actionref(SalesOrderSummary_Promoted; SalesOrderSummary) { }
                 actionref(ServiceOrder_Promoted; ServiceOrder) { }
+                actionref(ShowOnMap_Promoted; ShowOnMap) { }
             }
         }
     }
@@ -110,9 +128,12 @@ page 72125 "DOPSWHS Service Log"
             TypeStyle := 'Strong'
         else
             TypeStyle := 'Subordinate';
+        HasLocation := (Rec.Latitude <> 0) or (Rec.Longitude <> 0);
     end;
 
     var
         TypeStyle: Text;
+        HasLocation: Boolean;
+        MapUrlTok: Label 'https://www.google.com/maps?q=%1,%2', Locked = true;
         OrderClosedMsg: Label 'Service order %1 is closed; it can no longer be opened.', Comment = '%1 = service order no.';
 }

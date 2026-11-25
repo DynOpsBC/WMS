@@ -27,6 +27,12 @@ table 72103 "DOPSWHS Service Log Entry"
         field(20; "Entry Type"; Enum "DOPSWHS Service Log Type") { Caption = 'Type'; }
         field(21; "Entry Text"; Text[2048]) { Caption = 'Text'; }
         field(22; "From Terminal"; Boolean) { Caption = 'From Terminal'; }
+        // Filled on Location entries only: where the terminal was when the job was started or finished.
+        field(30; Latitude; Decimal) { Caption = 'Latitude'; DecimalPlaces = 0 : 6; DataClassification = EndUserIdentifiableInformation; }
+        field(31; Longitude; Decimal) { Caption = 'Longitude'; DecimalPlaces = 0 : 6; DataClassification = EndUserIdentifiableInformation; }
+        field(32; "Accuracy (m)"; Decimal) { Caption = 'Accuracy (m)'; DecimalPlaces = 0 : 0; }
+        // Filled on Alert entries: the id the device sent. An id seen before is never processed again.
+        field(33; "Alert ID"; Text[100]) { Caption = 'Device Alert ID'; }
     }
 
     keys
@@ -34,5 +40,6 @@ table 72103 "DOPSWHS Service Log Entry"
         key(PK; "Entry No.") { Clustered = true; }
         key(Order; "Service Order No.", "Entry No.") { }
         key(SalesOrder; "Sales Order No.", "Service Order No.", "Entry No.") { }
+        key(Alert; "Alert ID") { }
     }
 }

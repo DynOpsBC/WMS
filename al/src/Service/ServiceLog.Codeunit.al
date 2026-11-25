@@ -34,6 +34,66 @@ codeunit 72105 "DOPSWHS Service Log"
     [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Setup", 'R')]
     [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Technician", 'R')]
     procedure Add(OrderNo: Code[20]; SILineNo: Integer; EntryType: Enum "DOPSWHS Service Log Type"; EntryText: Text)
+    begin
+        AddAt(OrderNo, SILineNo, EntryType, EntryText, 0, 0, 0);
+    end;
+
+    /// <summary>Location entry: the text plus the position itself, so the office can open it on a map.</summary>
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Log Entry", 'RIM')]
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Setup", 'R')]
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Technician", 'R')]
+    procedure AddAt(OrderNo: Code[20]; SILineNo: Integer; EntryType: Enum "DOPSWHS Service Log Type"; EntryText: Text; Latitude: Decimal; Longitude: Decimal; AccuracyMeters: Decimal)
+    begin
+        InsertEntry(OrderNo, SILineNo, EntryType, EntryText, Latitude, Longitude, AccuracyMeters, '');
+    end;
+
+    /// <summary>Alert entry: keeps the id of the device alert, so the same alert is recognised when it is sent again.</summary>
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Log Entry", 'RIM')]
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Setup", 'R')]
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Technician", 'R')]
+    procedure AddAlert(OrderNo: Code[20]; SILineNo: Integer; EntryText: Text; AlertId: Text[100])
+    begin
+        InsertEntry(OrderNo, SILineNo, Enum::"DOPSWHS Service Log Type"::Alert, EntryText, 0, 0, 0, AlertId);
+    end;
+
+    /// <summary>
+    /// The service order a device alert was processed for, '' when the id is new. Takes the lock
+    /// that makes alerts wait for each other, so two alerts arriving together cannot both open an order.
+    /// </summary>
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Log Entry", 'RIM')]
+    procedure LockAndFindAlert(AlertId: Text[100]): Code[20]
+    var
+        Entry: Record "DOPSWHS Service Log Entry";
+    begin
+        Entry.LockTable();
+        if Entry.FindLast() then;
+        if AlertId = '' then
+            exit('');
+        Entry.SetCurrentKey("Alert ID");
+        Entry.SetRange("Alert ID", AlertId);
+        if Entry.FindFirst() then
+            exit(Entry."Service Order No.");
+        exit('');
+    end;
+
+    /// <summary>True when the order already has a log entry of this type.</summary>
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Log Entry", 'R')]
+    procedure HasEntry(OrderNo: Code[20]; EntryType: Enum "DOPSWHS Service Log Type"): Boolean
+    var
+        Entry: Record "DOPSWHS Service Log Entry";
+    begin
+        if not Entry.ReadPermission() then
+            exit(false);
+        Entry.SetCurrentKey("Service Order No.", "Entry No.");
+        Entry.SetRange("Service Order No.", OrderNo);
+        Entry.SetRange("Entry Type", EntryType);
+        exit(not Entry.IsEmpty());
+    end;
+
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Log Entry", 'RIM')]
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Setup", 'R')]
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Technician", 'R')]
+    local procedure InsertEntry(OrderNo: Code[20]; SILineNo: Integer; EntryType: Enum "DOPSWHS Service Log Type"; EntryText: Text; Latitude: Decimal; Longitude: Decimal; AccuracyMeters: Decimal; AlertId: Text[100])
     var
         Entry: Record "DOPSWHS Service Log Entry";
         Header: Record "Service Header";
@@ -70,6 +130,10 @@ codeunit 72105 "DOPSWHS Service Log"
         Entry."Entry Type" := EntryType;
         Entry."Entry Text" := CopyStr(EntryText, 1, MaxStrLen(Entry."Entry Text"));
         Entry."From Terminal" := CurrentClientType() in [ClientType::Api, ClientType::ODataV4];
+        Entry.Latitude := Latitude;
+        Entry.Longitude := Longitude;
+        Entry."Accuracy (m)" := AccuracyMeters;
+        Entry."Alert ID" := AlertId;
         Entry.Insert(true);
     end;
 

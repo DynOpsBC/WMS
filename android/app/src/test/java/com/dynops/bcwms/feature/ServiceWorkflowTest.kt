@@ -233,4 +233,27 @@ class ServiceWorkflowTest {
         assertEquals("Kontrol listesi", serviceLogTypeLabel("Checklist"))
         assertTrue(serviceLogIsNote("Checklist"))
     }
+    @Test fun `position is rounded like BC stores it and bad fixes are dropped`() {
+        val p = servicePositionOf(40.76543219, 29.94123449, 12.4f)!!
+        assertEquals(40.765432, p.latitude, 0.0)
+        assertEquals(29.941234, p.longitude, 0.0)
+        assertEquals(12.0, p.accuracyMeters, 0.0)
+        assertNull(servicePositionOf(0.0, 0.0, 5f))
+        assertNull(servicePositionOf(91.0, 10.0, 5f))
+        assertNull(servicePositionOf(Double.NaN, 10.0, 5f))
+        assertEquals(0.0, servicePositionOf(1.0, 1.0, Float.NaN)!!.accuracyMeters, 0.0)
+        val body = JSONObject(serviceLocationBody(10000, "start", p))
+        assertEquals("start", body.getString("kind"))
+        assertEquals(10000, body.getInt("serviceItemLineNo"))
+        assertEquals(40.765432, body.getDouble("latitude"), 0.0)
+    }
+    @Test fun `setup reads the location switch and new log types have labels`() {
+        assertTrue(parseServiceSetup("{\"value\":[{\"enabled\":true,\"recordLocation\":true}]}").recordLocation)
+        assertFalse(parseServiceSetup("{\"value\":[{\"enabled\":true}]}").recordLocation)
+        assertEquals("Konum", serviceLogTypeLabel("Location"))
+        assertEquals("Cihaz uyarısı", serviceLogTypeLabel("Alert"))
+        assertEquals("Müşteri bildirimi", serviceLogTypeLabel("Notification"))
+        assertTrue(serviceLogIsNote("Alert"))
+        assertFalse(serviceLogIsNote("Location"))
+    }
 }

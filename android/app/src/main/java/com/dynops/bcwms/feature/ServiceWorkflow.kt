@@ -12,7 +12,7 @@ data class ServiceSetup(
     val allowTerminalPosting: Boolean = false, val requireSignature: Boolean = false,
     val laborRoundingHours: Double = 0.25, val defaultWorkTypeCode: String = "",
     val isDispatcher: Boolean = false, val id: String = "", val isTechnician: Boolean = false,
-    val myResourceNo: String = "",
+    val myResourceNo: String = "", val recordLocation: Boolean = false,
 )
 fun parseServiceSetup(json: String): ServiceSetup = runCatching {
     val root = JSONObject(json)
@@ -21,7 +21,7 @@ fun parseServiceSetup(json: String): ServiceSetup = runCatching {
         o.optBoolean("allowTerminalPosting"), o.optBoolean("requireSignature"),
         o.optDouble("laborRoundingHours", 0.25).takeIf { it.isFinite() && it > 0 } ?: 0.25,
         o.optString("defaultWorkTypeCode", ""), o.optBoolean("isDispatcher"), o.optString("id", ""), o.optBoolean("isTechnician"),
-        o.optString("myResourceNo", ""))
+        o.optString("myResourceNo", ""), o.optBoolean("recordLocation"))
 }.getOrDefault(ServiceSetup())
 /** BC API returns option/enum names with spaces encoded as _x0020_ ("In_x0020_Process"). */
 fun serviceEnumName(value: String): String = value.replace("_x0020_", " ").trim()
@@ -114,10 +114,11 @@ fun serviceLogTypeLabel(value: String): String = when(serviceEnumName(value)) {
     "Note" -> "Not"; "Fault Note" -> "Arıza notu"; "Resolution Note" -> "Çözüm notu"; "Internal Note" -> "Dahili not"
     "Order Description" -> "Sipariş açıklaması"; "Created" -> "Servis açıldı"; "Assigned" -> "Teknisyen atandı"; "Started" -> "İşe başlandı"
     "On Hold" -> "Bekletildi"; "Labor" -> "İşçilik"; "Part" -> "Parça"; "Finished" -> "İş bitirildi"; "Posted" -> "Servis kaydedildi"
-    "Attachment" -> "Ek"; "Line Deleted" -> "Satır silindi"; "Checklist" -> "Kontrol listesi"; else -> serviceEnumName(value)
+    "Attachment" -> "Ek"; "Line Deleted" -> "Satır silindi"; "Checklist" -> "Kontrol listesi"
+    "Location" -> "Konum"; "Alert" -> "Cihaz uyarısı"; "Notification" -> "Müşteri bildirimi"; else -> serviceEnumName(value)
 }
 /** Typed texts (notes, descriptions) stand out in the history; job steps stay in the background. */
-fun serviceLogIsNote(value: String): Boolean = serviceEnumName(value) in setOf("Note", "Fault Note", "Resolution Note", "Internal Note", "Order Description", "Created", "Checklist")
+fun serviceLogIsNote(value: String): Boolean = serviceEnumName(value) in setOf("Note", "Fault Note", "Resolution Note", "Internal Note", "Order Description", "Created", "Checklist", "Alert")
 /** BC stores log times in UTC ("2026-11-17T09:24:13.063Z"); the technician reads his own clock. */
 fun serviceLogTimeText(value: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String = runCatching {
     java.time.Instant.parse(value).atZone(zone).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))

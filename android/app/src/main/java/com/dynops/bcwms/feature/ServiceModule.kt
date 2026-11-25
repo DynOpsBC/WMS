@@ -125,8 +125,34 @@ fun ServiceModule() {
         check(r.ok) { BcApi.errorMessage(r.body) }
         return r.body
     }
+    // Position at "İşe Başla" and "İşi Bitir" (only when BC asks for it): sent on its own after the
+    // step is saved, so a slow or missing fix never delays or fails the job.
+    fun reportLocation(kind: String, orderId: String, line: Int) {
+        if (!setup.recordLocation) return
+        if (orderId.isBlank()) return
+        scope.launch {
+            runCatching {
+                val position = serviceCurrentPosition(context) ?: return@launch
+                BcApi.post(context, "serviceOrders($orderId)/Microsoft.NAV.recordLocation", serviceLocationBody(line, kind, position))
+            }
+        }
+    }
+    var locationAsked by remember { mutableStateOf(false) }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    LaunchedEffect(order?.optString("id"), setup.recordLocation) {
+        if (order != null && setup.recordLocation && !locationAsked && !serviceHasLocationPermission(context)) {
+            locationAsked = true
+            runCatching { locationPermission.launch(SERVICE_LOCATION_PERMISSIONS) }
+        }
+    }
     fun execute(name: String, vararg fields: Pair<String, Any>) = runJob {
-        try { action(name, *fields); dialog = ""; message = "İşlem tamamlandı." } finally { refreshAfterAction() }
+        // The order and line the step belongs to, taken before the request runs.
+        val stepOrderId = order?.optString("id").orEmpty()
+        val stepLine = selectedLine
+        try {
+            action(name, *fields); dialog = ""; message = "İşlem tamamlandı."
+            if (name == "startWork") reportLocation("start", stepOrderId, stepLine)
+        } finally { refreshAfterAction() }
     }
     fun attach(bitmap: Bitmap, signature: Boolean) {
         if (busy) { message = "Önceki işlem sürüyor; birkaç saniye sonra tekrar deneyin."; return }
@@ -785,6 +811,8 @@ fun ServiceModule() {
                 runJob {
                     try {
                         val line = "serviceItemLineNo" to selectedLine
+                        val stepOrderId = order?.optString("id").orEmpty()
+                        val stepLine = selectedLine
                         val hours = value("hours").replace(',', '.').toDoubleOrNull()
                         when(dialog) {
                             "Beklet" -> { require(value("repairStatusCode").isNotBlank()) { "Bekletme nedenini seçin." }; action("setRepairStatus", line, "repairStatusCode" to value("repairStatusCode")) }
@@ -804,6 +832,7 @@ fun ServiceModule() {
                                     "resolutionCode" to value("resolutionCode"), "resolutionNote" to value("resolutionNote").trim())
                                 if(checklist.isEmpty()) action("finishWork", *finishFields)
                                 else action("finishWorkWithChecklist", *finishFields, "checklistAnswers" to serviceChecklistAnswersJson(checklist, values))
+                                reportLocation("finish", stepOrderId, stepLine)
                             }
                             "İşçilik Ekle" -> {
                                 require(hours != null && hours.isFinite() && hours > 0) { "Sıfırdan büyük saat girin." }

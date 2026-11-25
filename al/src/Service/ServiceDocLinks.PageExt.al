@@ -63,6 +63,20 @@ pageextension 72122 "DOPSWHS Svc Order Card" extends "Service Order"
                     Page.Run(Page::"DOPSWHS Service Log", Entry);
                 end;
             }
+            action(DOPSWHSSendSummary)
+            {
+                ApplicationArea = DOPSWHSService;
+                Caption = 'Send Summary to Customer';
+                Image = SendMail;
+                ToolTip = 'E-mail the summary of this service (work done, labor, parts, checklist and notes) to the customer. Internal notes are left out.';
+
+                trigger OnAction()
+                var
+                    CustomerNotify: Codeunit "DOPSWHS Service Notification";
+                begin
+                    CustomerNotify.SendSummaryNow(Rec."No.");
+                end;
+            }
         }
         addlast(Promoted)
         {

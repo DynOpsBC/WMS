@@ -32,6 +32,8 @@ page 72124 "DOPSWHS Svc Log API"
                 field(entryType; entryTypeValue) { Caption = 'entryType'; }
                 field(entryText; Rec."Entry Text") { Caption = 'entryText'; }
                 field(fromTerminal; Rec."From Terminal") { Caption = 'fromTerminal'; }
+                field(latitude; Rec.Latitude) { Caption = 'latitude'; }
+                field(longitude; Rec.Longitude) { Caption = 'longitude'; }
             }
         }
     }

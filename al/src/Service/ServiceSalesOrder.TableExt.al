@@ -20,6 +20,13 @@ tableextension 72121 "DOPSWHS Svc Header Sales Order" extends "Service Header"
                     ServiceLog.SetSalesOrder("No.", "DOPSWHS Sales Order No.");
             end;
         }
+        // Set when the order was opened by a device alert (IoT); a repeated alert finds the open order by it.
+        field(72102; "DOPSWHS Alert ID"; Text[100])
+        {
+            Caption = 'Device Alert ID';
+            DataClassification = CustomerContent;
+            Editable = false;
+        }
     }
 }
 

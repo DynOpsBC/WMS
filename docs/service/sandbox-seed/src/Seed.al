@@ -75,6 +75,15 @@ page 72190 "DOPS Svc Seed API"
         exit(Seeder.SeedChecklist());
     end;
 
+    /// <summary>Sandbox test switch for the location and customer notification settings.</summary>
+    [ServiceEnabled]
+    procedure setServiceOptions(recordLocation: Boolean; notifyOnStart: Boolean; notifyOnPost: Boolean; copyEMail: Text): Text
+    var
+        Seeder: Codeunit "DOPS Svc Seeder";
+    begin
+        exit(Seeder.SetServiceOptions(recordLocation, notifyOnStart, notifyOnPost, copyEMail));
+    end;
+
     [ServiceEnabled]
     procedure runSeed(): Text
     var
@@ -172,6 +181,22 @@ codeunit 72191 "DOPS Svc Seeder"
         Q.Required := IsRequired;
         Q.Insert();
         Log.AppendLine('checklist ' + GroupCode + ' ' + Format(LineNo));
+    end;
+
+    procedure SetServiceOptions(RecordLocation: Boolean; NotifyOnStart: Boolean; NotifyOnPost: Boolean; CopyEMail: Text): Text
+    var
+        EnvInfo: Codeunit "Environment Information";
+        Setup: Record "DOPSWHS Service Setup";
+    begin
+        if not EnvInfo.IsSandbox() then
+            Error('Bu ayar yalnız sandbox ortamında değiştirilebilir.');
+        Setup.GetSetup();
+        Setup."Record Location" := RecordLocation;
+        Setup."Notify Customer on Start" := NotifyOnStart;
+        Setup."Notify Customer on Post" := NotifyOnPost;
+        Setup."Notification Copy E-Mail" := CopyStr(CopyEMail, 1, MaxStrLen(Setup."Notification Copy E-Mail"));
+        Setup.Modify();
+        exit('ok');
     end;
 
     procedure AddExtraOrder(): Text
