@@ -17,6 +17,8 @@ table 72100 "DOPSWHS Service Setup"
         field(11; "Notify Customer on Post"; Boolean) { Caption = 'E-Mail Customer When Service Is Posted'; }
         // Receives a copy of every notification. In a sandbox it is the only recipient.
         field(12; "Notification Copy E-Mail"; Text[250]) { Caption = 'Notification Copy E-Mail'; ExtendedDatatype = EMail; }
+        // Periodic maintenance: contract visits planned up to this many days ahead are created as service orders.
+        field(13; "Maintenance Lead Days"; Integer) { Caption = 'Maintenance Lead Days'; MinValue = 0; MaxValue = 60; }
     }
     keys { key(PK; "Primary Key") { Clustered = true; } }
     procedure GetSetup()

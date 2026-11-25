@@ -84,6 +84,24 @@ page 72190 "DOPS Svc Seed API"
         exit(Seeder.SetServiceOptions(recordLocation, notifyOnStart, notifyOnPost, copyEMail));
     end;
 
+    /// <summary>Demo service contract (3-month maintenance) for one service item, first visit due today.</summary>
+    [ServiceEnabled]
+    procedure seedContract(serviceItemNo: Code[20]): Text
+    var
+        Seeder: Codeunit "DOPS Svc Seeder";
+    begin
+        exit(Seeder.SeedContract(serviceItemNo));
+    end;
+
+    /// <summary>Runs the periodic maintenance job; returns the number of service orders created.</summary>
+    [ServiceEnabled]
+    procedure runMaintenance(): Text
+    var
+        Maintenance: Codeunit "DOPSWHS Service Maintenance";
+    begin
+        exit(Format(Maintenance.CreateDueOrders(), 0, 9));
+    end;
+
     [ServiceEnabled]
     procedure runSeed(): Text
     var
@@ -102,7 +120,7 @@ codeunit 72191 "DOPS Svc Seeder"
     Permissions = tabledata Resource = RIM, tabledata "Resource Unit of Measure" = RIM, tabledata "Service Item" = RIM,
         tabledata "Service Item Group" = RIM, tabledata "Service Header" = RIMD, tabledata "Service Item Line" = RIM,
         tabledata "Symptom Code" = RIM, tabledata "Resolution Code" = RIM, tabledata "Fault Code" = RIM, tabledata "Fault Area" = RIM,
-        tabledata "DOPSWHS Service Setup" = RIM, tabledata "Service Mgt. Setup" = RIM, tabledata "No. Series" = RI, tabledata "No. Series Line" = RI, tabledata "DOPSWHS Service Technician" = RIM, tabledata "DOPSWHS Service Check Question" = RIM;
+        tabledata "DOPSWHS Service Setup" = RIM, tabledata "Service Mgt. Setup" = RIM, tabledata "No. Series" = RI, tabledata "No. Series Line" = RI, tabledata "DOPSWHS Service Technician" = RIM, tabledata "DOPSWHS Service Check Question" = RIM, tabledata "Service Contract Header" = RIM, tabledata "Service Contract Line" = RIM;
 
     var
         Log: TextBuilder;
@@ -181,6 +199,59 @@ codeunit 72191 "DOPS Svc Seeder"
         Q.Required := IsRequired;
         Q.Insert();
         Log.AppendLine('checklist ' + GroupCode + ' ' + Format(LineNo));
+    end;
+
+    procedure SeedContract(ServiceItemNo: Code[20]): Text
+    var
+        EnvInfo: Codeunit "Environment Information";
+        ServiceMgtSetup: Record "Service Mgt. Setup";
+        ServiceItem: Record "Service Item";
+        Contract: Record "Service Contract Header";
+        ContractLine: Record "Service Contract Line";
+        Period: DateFormula;
+    begin
+        if not EnvInfo.IsSandbox() then
+            Error('Bu demo verisi yalnız sandbox ortamında oluşturulabilir.');
+        ServiceItem.Get(ServiceItemNo);
+        ServiceMgtSetup.Get();
+        if ServiceMgtSetup."Service Contract Nos." = '' then
+            ServiceMgtSetup."Service Contract Nos." := Series('SRV-SOZ', 'Servis sözleşmeleri', 'SZ000001');
+        if ServiceMgtSetup."Contract Serv. Ord.  Max. Days" = 0 then
+            ServiceMgtSetup."Contract Serv. Ord.  Max. Days" := 31;
+        ServiceMgtSetup.Modify();
+
+        Evaluate(Period, '<3M>');
+        Contract.Init();
+        Contract."Contract Type" := Contract."Contract Type"::Contract;
+        Contract.Insert(true);
+        Contract.Validate("Customer No.", ServiceItem."Customer No.");
+        Contract.Validate("Starting Date", Today());
+        Contract.Validate("Service Period", Period);
+        Contract.Description := 'Üç aylık periyodik bakım (demo)';
+        Contract.Modify(true);
+
+        ContractLine.Init();
+        ContractLine."Contract Type" := Contract."Contract Type";
+        ContractLine."Contract No." := Contract."Contract No.";
+        ContractLine."Line No." := 10000;
+        ContractLine."Customer No." := Contract."Customer No.";
+        ContractLine."Ship-to Code" := Contract."Ship-to Code";
+        ContractLine."Starting Date" := Contract."Starting Date";
+        ContractLine.Validate("Service Item No.", ServiceItem."No.");
+        ContractLine.Validate("Service Period", Period);
+        ContractLine."Next Planned Service Date" := Today();
+        ContractLine.Insert(true);
+
+        // Demo only: the contract is marked signed directly, without invoicing set up.
+        Contract.Get(Contract."Contract Type", Contract."Contract No.");
+        Contract.Status := Contract.Status::Signed;
+        Contract."Change Status" := Contract."Change Status"::Locked;
+        Contract.Modify();
+        ContractLine.Get(ContractLine."Contract Type", ContractLine."Contract No.", ContractLine."Line No.");
+        ContractLine."Contract Status" := ContractLine."Contract Status"::Signed;
+        ContractLine."Next Planned Service Date" := Today();
+        ContractLine.Modify();
+        exit(Contract."Contract No.");
     end;
 
     procedure SetServiceOptions(RecordLocation: Boolean; NotifyOnStart: Boolean; NotifyOnPost: Boolean; CopyEMail: Text): Text

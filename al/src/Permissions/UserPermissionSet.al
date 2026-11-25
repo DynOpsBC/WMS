@@ -48,6 +48,7 @@ permissionset 72095 "DOPSWHS-USER"
         codeunit "DOPSWHS Service Log" = X,
         codeunit "DOPSWHS Service Summary Data" = X,
         codeunit "DOPSWHS Service Notification" = X,
+        codeunit "DOPSWHS Service Maintenance" = X,
         tabledata "DOPSWHS Service Log Entry" = RIM,
         table "DOPSWHS Service Log Entry" = X,
         tabledata "DOPSWHS Service Check Question" = R,

@@ -31,6 +31,15 @@ page 72100 "DOPSWHS Service Setup"
                     ToolTip = 'The terminal records where it is when the technician starts and finishes a job. The position is written to the service log; the technician is not tracked in between.';
                 }
             }
+            group(Maintenance)
+            {
+                Caption = 'Periodic Maintenance';
+                field(MaintenanceLeadDays; Rec."Maintenance Lead Days")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Service orders are created for the service contract visits that are due. Enter how many days before the planned service date the order should already be created; 0 creates it on the day itself.';
+                }
+            }
             group(CustomerNotification)
             {
                 Caption = 'Customer Notification';
@@ -58,6 +67,34 @@ page 72100 "DOPSWHS Service Setup"
         {
             action(Technicians) { ApplicationArea = All; Caption = 'Service Technicians'; RunObject = page "DOPSWHS Service Technicians"; }
             action(Checklist) { ApplicationArea = All; Caption = 'Service Checklist'; Image = CheckList; RunObject = page "DOPSWHS Service Checklist"; }
+            action(CreateMaintenanceOrders)
+            {
+                ApplicationArea = All;
+                Caption = 'Create Maintenance Orders';
+                Image = ServiceAgreement;
+                ToolTip = 'Create the service orders that are due on the service contracts now. They appear on the board and on the terminals like any other job.';
+
+                trigger OnAction()
+                var
+                    Maintenance: Codeunit "DOPSWHS Service Maintenance";
+                begin
+                    Message(MaintenanceCreatedMsg, Maintenance.CreateDueOrders());
+                end;
+            }
+            action(ScheduleMaintenance)
+            {
+                ApplicationArea = All;
+                Caption = 'Schedule Daily Maintenance Orders';
+                Image = Timesheet;
+                ToolTip = 'Create the due maintenance orders automatically every day through the job queue.';
+
+                trigger OnAction()
+                var
+                    Maintenance: Codeunit "DOPSWHS Service Maintenance";
+                begin
+                    Maintenance.ScheduleDaily();
+                end;
+            }
             action(Dispatch) { ApplicationArea = All; Caption = 'Service Management'; RunObject = page "DOPSWHS Service Board"; }
             action(CreateDefaults)
             {
@@ -88,4 +125,7 @@ page 72100 "DOPSWHS Service Setup"
         // Shows or hides the Service links on the role centers after "Enabled" changes.
         AppArea.Sync();
     end;
+
+    var
+        MaintenanceCreatedMsg: Label '%1 maintenance service order(s) created.', Comment = '%1 = Number of orders';
 }
