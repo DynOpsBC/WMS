@@ -8,7 +8,8 @@ codeunit 72377 "DOPSWHS Print Environment"
         tabledata "DOPSWHS Environment Printer" = rimd,
         tabledata "DOPSWHS Environment Print Job" = rimd,
         tabledata "DOPSWHS Setup" = rimd,
-        tabledata "DOPSWHS Printer" = rimd;
+        tabledata "DOPSWHS Printer" = rimd,
+        tabledata "Job Queue Entry" = rm;
 
     procedure IsEnabled(): Boolean
     var
@@ -21,8 +22,84 @@ codeunit 72377 "DOPSWHS Print Environment"
         if (Profile."Environment Name" <> Environment.GetEnvironmentName()) or
            (Profile.Production <> Environment.IsProduction())
         then
-            Error('Ortak yazıcı bağlantısı başka bir BC ortamına ait. Bu ortam için ayrı Azure kurulumu yapılmalıdır.');
+            Error('Ortak yazıcı bağlantısı başka bir BC ortamından kopyalandı. WMS Kurulum sayfasında "Kopyalanan Yazıcı Bağlantısını Kaldır" işlemini çalıştırın; bu ortamda yazıcı kullanılacaksa ayrı Azure kurulumu yapın.');
         exit(true);
+    end;
+
+    /// <summary>
+    /// The shared connection was copied from another BC environment (e.g. a sandbox created from
+    /// Production). Such a copy must not print through the live queue; it has to be detached.
+    /// </summary>
+    procedure IsForeignCopy(): Boolean
+    var
+        Profile: Record "DOPSWHS Print Environment";
+        Environment: Codeunit "Environment Information";
+    begin
+        if not Profile.Get('') then
+            exit(false);
+        exit((Profile."Environment Name" <> Environment.GetEnvironmentName()) or (Profile.Production <> Environment.IsProduction()));
+    end;
+
+    /// <summary>"Kopyalanan yazıcı bağlantısını kaldır" on WMS Setup.</summary>
+    procedure DetachForeignCopy()
+    var
+        Auth: Codeunit "DOPSWHS Local Auth Mgmt";
+    begin
+        Auth.EnsureCanManageLocalUsers();
+        if not IsForeignCopy() then
+            Error('Bu ortamdaki ortak yazıcı bağlantısı bu ortama ait; kaldırılacak kopya bağlantı yok.');
+        DetachCopiedPrinting();
+    end;
+
+    /// <summary>
+    /// Removes the copied shared connection: the environment profile, its printers, job routes and
+    /// credentials. Companies that printed through Azure Direct fall back to Business Central's own
+    /// printing and their Azure print worker is put on hold, so nothing reaches the live printers.
+    /// </summary>
+    local procedure DetachCopiedPrinting()
+    var
+        Profile: Record "DOPSWHS Print Environment";
+        SharedPrinter: Record "DOPSWHS Environment Printer";
+        Route: Record "DOPSWHS Environment Print Job";
+        Company: Record Company;
+        Setup: Record "DOPSWHS Setup";
+        JobQueueEntry: Record "Job Queue Entry";
+        Bridge: Codeunit "DOPSWHS Azure Print Bridge";
+    begin
+        Bridge.DeleteEnvironmentSecrets();
+        SharedPrinter.DeleteAll();
+        Route.DeleteAll();
+        Profile.DeleteAll();
+        if Company.FindSet() then
+            repeat
+                Clear(Setup);
+                Setup.ChangeCompany(Company.Name);
+                if Setup.Get('') then
+                    if (Setup."Print Channel" = Setup."Print Channel"::AzureDirect) or Setup."Environment Print Linked" then begin
+                        if Setup."Print Channel" = Setup."Print Channel"::AzureDirect then
+                            Setup."Print Channel" := Setup."Print Channel"::BCNative;
+                        Setup."Environment Print Linked" := false;
+                        Setup.Modify(false);
+                    end;
+                Clear(JobQueueEntry);
+                JobQueueEntry.ChangeCompany(Company.Name);
+                JobQueueEntry.SetRange("Object Type to Run", JobQueueEntry."Object Type to Run"::Codeunit);
+                JobQueueEntry.SetRange("Object ID to Run", Codeunit::"DOPSWHS Azure Print Worker");
+                JobQueueEntry.SetFilter(Status, '<>%1', JobQueueEntry.Status::"On Hold");
+                if JobQueueEntry.FindSet(true) then
+                    repeat
+                        JobQueueEntry.Status := JobQueueEntry.Status::"On Hold";
+                        JobQueueEntry.Modify(false);
+                    until JobQueueEntry.Next() = 0;
+            until Company.Next() = 0;
+    end;
+
+    // A sandbox created from Production (or any environment copy) drops the copied connection.
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Environment Cleanup", 'OnClearDatabaseConfig', '', false, false)]
+    local procedure DetachOnEnvironmentCopy(SourceEnv: Enum "Environment Type"; DestinationEnv: Enum "Environment Type")
+    begin
+        if IsForeignCopy() then
+            DetachCopiedPrinting();
     end;
 
     procedure IsStatusOwner(): Boolean
@@ -107,6 +184,10 @@ codeunit 72377 "DOPSWHS Print Environment"
         SetupBefore: Record "DOPSWHS Setup";
         NewSetup: Boolean;
     begin
+        // A copied connection is not used, but report dialogs and setup pages must still open;
+        // WMS Setup offers to detach it.
+        if IsForeignCopy() then
+            exit;
         if not IsEnabled() then
             exit;
         // Read-only viewers use the company's existing cache; opening a list

@@ -396,6 +396,27 @@ page 72061 "DOPSWHS Setup"
                         Message('Bu ortamdaki şirketler ortak Azure bağlantısını ve yazıcıları kullanacak. Diğer şirketlerde Yazıcılar sayfasını veya terminal yazıcı listesini açmanız yeterlidir. Azure durum kuyruğunu bu şirketin WMS yazdırma görevi okuyacak.');
                     end;
                 }
+                action(DetachCopiedEnvironmentPrinting)
+                {
+                    Caption = 'Kopyalanan Yazıcı Bağlantısını Kaldır';
+                    ApplicationArea = All;
+                    Image = Delete;
+                    Visible = CopiedEnvironmentPrint;
+                    AccessByPermission = tabledata "DOPSWHS Setup" = D;
+                    ToolTip = 'Bu ortam başka bir BC ortamından (ör. canlıdan) kopyalandı. Kopyalanan ortak yazıcı bağlantısını kaldırır; Azure Direct kullanan şirketler Business Central yazdırmasına geçer ve canlı yazıcılara iş gönderilmez.';
+
+                    trigger OnAction()
+                    begin
+                        if not Confirm('Kopyalanan ortak yazıcı bağlantısı bu ortamdan kaldırılsın mı? Azure Direct kullanan şirketler Business Central yazdırmasına geçer.') then
+                            exit;
+                        PrintEnvironment.DetachForeignCopy();
+                        CopiedEnvironmentPrint := false;
+                        EnvironmentPrintEnabled := false;
+                        Rec.Get('');
+                        CurrPage.Update(false);
+                        Message('Kopyalanan yazıcı bağlantısı kaldırıldı. Rapor önizleme ve yazdırma artık bu ortamda çalışır.');
+                    end;
+                }
                 action(ImportAzureRuntimeConfig)
                 {
                     Caption = 'Import BC Azure Print Config';
@@ -562,7 +583,10 @@ page 72061 "DOPSWHS Setup"
     trigger OnOpenPage()
     begin
         PrintEnvironment.SyncCompany();
-        EnvironmentPrintEnabled := PrintEnvironment.IsEnabled();
+        CopiedEnvironmentPrint := PrintEnvironment.IsForeignCopy();
+        EnvironmentPrintEnabled := (not CopiedEnvironmentPrint) and PrintEnvironment.IsEnabled();
+        if CopiedEnvironmentPrint then
+            Message('Bu ortamın ortak yazıcı bağlantısı başka bir BC ortamından kopyalandı. Raporları yazdırmak için İşlemler menüsünden "Kopyalanan Yazıcı Bağlantısını Kaldır" çalıştırın.');
         if not Rec.Get('') then begin
             Rec.Init();
             Rec.Insert(true);
@@ -581,6 +605,7 @@ page 72061 "DOPSWHS Setup"
     var
         PrintEnvironment: Codeunit "DOPSWHS Print Environment";
         EnvironmentPrintEnabled: Boolean;
+        CopiedEnvironmentPrint: Boolean;
         LicenseStyle: Text;
         BlobUploadSecretSet: Boolean;
         JobsSecretSet: Boolean;

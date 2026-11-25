@@ -1297,6 +1297,20 @@ codeunit 72372 "DOPSWHS Azure Print Bridge"
         exit(DataScope::Company);
     end;
 
+    /// <summary>Removes the environment-wide (module scope) credentials of a copied connection.</summary>
+    procedure DeleteEnvironmentSecrets()
+    begin
+        DeleteModuleSecret(BlobUploadSasKeyLbl);
+        DeleteModuleSecret(JobsSharedKeyKeyLbl);
+        DeleteModuleSecret(StatusSharedKeyKeyLbl);
+    end;
+
+    local procedure DeleteModuleSecret(StorageKey: Text)
+    begin
+        if IsolatedStorage.Contains(StorageKey, DataScope::Module) then
+            IsolatedStorage.Delete(StorageKey, DataScope::Module);
+    end;
+
     [NonDebuggable]
     procedure CopySecretsToEnvironment()
     var
