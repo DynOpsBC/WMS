@@ -189,3 +189,65 @@ fun serviceChecklistAnswersJson(questions: List<ServiceCheckQuestion>, values: M
     }
     return array.toString()
 }
+
+/**
+ * Ayıkband (26 Kas 2026): what is still missing in "İşi Bitir"; null when the job can be finished.
+ * Every question that has choices in BC must be answered, and the job needs labor time so the
+ * service can be posted from the terminal (an order without labor or parts cannot be shipped).
+ */
+fun serviceFinishProblem(
+    hasFaultAreas: Boolean, faultArea: String,
+    hasSymptoms: Boolean, symptom: String,
+    hasResolutions: Boolean, resolution: String, note: String,
+    hours: Double?, laborAlready: Double,
+): String? = when {
+    hasFaultAreas && faultArea.isBlank() -> "1. soruyu cevaplayın: Arıza neredeydi?"
+    hasSymptoms && symptom.isBlank() -> "2. soruyu cevaplayın: Sorun neydi?"
+    hasResolutions && resolution.isBlank() -> "3. soruyu cevaplayın: Ne yapıldı?"
+    resolution.isBlank() && note.isBlank() -> "Yapılan işi açıklamaya yazın."
+    hours == null || !hours.isFinite() || hours < 0 -> "Geçerli saat girin."
+    hours <= 0 && laborAlready <= 0 -> "İşçilik süresini girin. İşçilik olmadan servis kaydedilemez."
+    else -> null
+}
+
+private fun serviceHasDate(value: String): Boolean = value.isNotBlank() && value != "0001-01-01"
+
+/** Service items of the order not finished yet ("İşi Bitir" not done). */
+fun serviceUnfinishedItems(itemLines: List<JSONObject>): List<JSONObject> =
+    itemLines.filter { !serviceHasDate(it.optString("finishingDate")) }
+
+/**
+ * The next step right after "İşi Bitir", so the job is closed in one go:
+ * "next" = another equipment of the order is still open, "sign" = customer signature,
+ * "post" = confirm and post the service, "office" = the office posts it.
+ */
+fun serviceAfterFinish(openItems: Int, allowTerminalPosting: Boolean, signed: Boolean): String = when {
+    openItems > 0 -> "next"
+    !allowTerminalPosting -> "office"
+    !signed -> "sign"
+    else -> "post"
+}
+
+/** What "Servisi Kaydet" will record: each equipment with its result, parts and labor, and the signature. */
+fun serviceClosingSummary(itemLines: List<JSONObject>, lines: List<JSONObject>, signed: Boolean): String {
+    val out = StringBuilder()
+    itemLines.forEach { item ->
+        val name = item.optString("description").ifBlank { item.optString("serviceItemNo") }
+        val result = serviceFinishSummary(
+            item.optString("faultAreaText").ifBlank { item.optString("faultAreaCode") },
+            item.optString("symptomText").ifBlank { item.optString("symptomCode") },
+            item.optString("resolutionText").ifBlank { item.optString("resolutionCode") })
+        out.append("✓ ").append(name)
+        if (result.isNotBlank()) out.append(" — ").append(result)
+        out.append('\n')
+    }
+    val posted = lines.filter { serviceEnumName(it.optString("type")).let { t -> t == "Item" || t == "Resource" } }
+    if (posted.isNotEmpty()) {
+        out.append('\n')
+        posted.forEach { out.append("• ").append(it.optString("description")).append(": ")
+            .append(serviceQtyText(it.optDouble("quantity", 0.0))).append(' ').append(it.optString("unitOfMeasureCode")).append('\n') }
+    }
+    out.append('\n').append(if (signed) "Müşteri imzası: alındı" else "Müşteri imzası: yok").append('\n')
+    out.append("\nParçalar stoktan düşer, işçilik kaydedilir, iş listeden çıkar. Fatura ofiste kesilir.")
+    return out.toString()
+}

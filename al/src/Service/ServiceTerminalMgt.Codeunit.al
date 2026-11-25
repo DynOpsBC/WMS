@@ -376,6 +376,9 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         Tech: Record "DOPSWHS Service Technician";
     begin
         PrepareItem(ItemLine, OrderNo, SILineNo);
+        // Ayıkband (26 Kas 2026): a finished job must say what was done.
+        if (Resolution = '') and (DelChr(ResolutionNote, '<>', ' ') = '') then
+            Error(ResolutionRequiredErr);
         if FaultArea <> '' then
             ItemLine.Validate("Fault Area Code", FaultArea);
         if Symptom <> '' then
@@ -694,8 +697,17 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
             if Attachment.IsEmpty() then
                 Error(SignatureErr);
         end;
+        // Ayıkband (26 Kas 2026): every service item of the order must be finished on site;
+        // posting used to ship an order whose second item was never worked on.
+        AssertAllItemsFinished(OrderNo);
         Line.SetRange("Document Type", Line."Document Type"::Order);
         Line.SetRange("Document No.", OrderNo);
+        Line.SetFilter(Type, '<>%1', Line.Type::" ");
+        Line.SetFilter("Outstanding Quantity", '<>0');
+        if Line.IsEmpty() then
+            Error(NothingToPostErr, OrderNo);
+        Line.SetRange(Type);
+        Line.SetRange("Outstanding Quantity");
         if Line.FindSet(true) then
             repeat
                 if Line.Type <> Line.Type::" " then begin
@@ -950,6 +962,19 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
             Error(ItemFinishedErr, ItemLine.Description);
     end;
 
+    local procedure AssertAllItemsFinished(OrderNo: Code[20])
+    var
+        ItemLine: Record "Service Item Line";
+    begin
+        ItemLine.SetRange("Document Type", ItemLine."Document Type"::Order);
+        ItemLine.SetRange("Document No.", OrderNo);
+        if ItemLine.FindSet() then
+            repeat
+                if (ItemLine."Finishing Date" = 0D) and not IsFinishedRepairStatus(ItemLine."Repair Status Code") then
+                    Error(ItemNotFinishedErr, DescriptionOrCode(ItemLine.Description, ItemLine."Service Item No."));
+            until ItemLine.Next() = 0;
+    end;
+
     local procedure IsFinishedRepairStatus(RepairCode: Code[10]): Boolean
     var
         Repair: Record "Repair Status";
@@ -1048,6 +1073,9 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         FinishedErr: Label '%1 servis siparişi tamamlandı; değişiklik yapılamaz.', Comment = '%1 = Servis siparişi numarası';
         PostedErr: Label '%1 satırı kaydedilmiş; değişiklik yapılamaz.', Comment = '%1 = Servis satırı numarası';
         PositiveErr: Label 'Miktar veya saat sıfırdan büyük olmalıdır.';
+        ResolutionRequiredErr: Label 'İşi bitirmek için ne yapıldığını seçin veya açıklama yazın.';
+        ItemNotFinishedErr: Label '%1 ekipmanı henüz bitirilmedi. Servisi kaydetmeden önce bütün ekipmanlarda İşi Bitir''i tamamlayın.', Comment = '%1 = Servis maddesi';
+        NothingToPostErr: Label '%1 servis siparişinde kaydedilecek parça veya işçilik yok. İşi Bitir''de işçilik süresi girin.', Comment = '%1 = Servis siparişi numarası';
         NoItemErr: Label '%1 siparişinde servis kalemi satırı bulunamadı.', Comment = '%1 = Servis siparişi numarası';
         RepairStatusErr: Label 'Gerekli onarım durumu tanımlı değil. Varsayılan servis kodlarını oluşturun.';
         CommentTypeErr: Label 'Geçersiz yorum türü: %1.', Comment = '%1 = Yorum türü';

@@ -68,6 +68,9 @@ fun ServiceModule() {
     var historyOpen by remember { mutableStateOf(false) }
     var checklist by remember { mutableStateOf<List<ServiceCheckQuestion>>(emptyList()) }
     var checklistLoaded by remember { mutableStateOf(false) }
+    // Ayıkband (26 Kas 2026): after "İşi Bitir" the terminal walks on to signature and posting,
+    // so a finished job is not left half closed.
+    var closingFlow by remember { mutableStateOf(false) }
     fun value(key: String) = values[key].orEmpty()
     suspend fun fetch(path: String): List<JSONObject> {
         val r = BcApi.getAllPages(context, path)
@@ -154,6 +157,20 @@ fun ServiceModule() {
             if (name == "startWork") reportLocation("start", stepOrderId, stepLine)
         } finally { refreshAfterAction() }
     }
+    fun isSigned() = attachments.any { it.optString("fileName").startsWith("IMZA-") }
+    fun continueClosing() {
+        val open = serviceUnfinishedItems(itemLines)
+        when(serviceAfterFinish(open.size, setup.allowTerminalPosting, isSigned())) {
+            "next" -> {
+                closingFlow = false
+                selectedLine = open.first().optInt("lineNo")
+                message = "Ekipman bitirildi. Sıradaki ekipman: " + open.first().optString("description").ifBlank { open.first().optString("serviceItemNo") }
+            }
+            "sign" -> { closingFlow = true; message = ""; dialog = "Müşteri İmzası" }
+            "post" -> { closingFlow = false; dialog = "Servisi Kaydet" }
+            else -> { closingFlow = false; message = "İş bitirildi. Servis kaydını ofis yapacak." }
+        }
+    }
     fun attach(bitmap: Bitmap, signature: Boolean) {
         if (busy) { message = "Önceki işlem sürüyor; birkaç saniye sonra tekrar deneyin."; return }
         runJob {
@@ -168,8 +185,9 @@ fun ServiceModule() {
             try {
                 action("addAttachment", "fileName" to serviceFileName(order!!.optString("no"), signature, LocalDateTime.now()),
                     "base64Content" to serviceBase64(bytes), "kind" to if(signature) "signature" else "photo")
-                dialog = ""; message = "Ek kaydedildi."
+                dialog = ""; message = if(signature) "Müşteri imzası kaydedildi." else "Ek kaydedildi."
             } finally { refreshAfterAction() }
+            if(signature && closingFlow) continueClosing()
         }
     }
     // Full-resolution photo through a FileProvider file (TakePicturePreview only returns a thumbnail).
@@ -443,17 +461,25 @@ fun ServiceModule() {
                         1 -> Button({ open("İşi Bitir") }, enabled = ready,
                             modifier = Modifier.fillMaxWidth().height(wmsPrimaryButtonHeight())) { Text("İşi Bitir", fontWeight = FontWeight.Bold) }
                         else -> {
-                            val signed = attachments.any { it.optString("fileName").startsWith("IMZA-") }
-                            if(setup.allowTerminalPosting) {
-                                Button({ dialog = "Servisi Kaydet" }, enabled = !busy && detailReady && lines.isNotEmpty() && (signed || !setup.requireSignature),
+                            val signed = isSigned()
+                            val openItems = serviceUnfinishedItems(itemLines)
+                            if(openItems.isNotEmpty()) {
+                                Button({ selectedLine = openItems.first().optInt("lineNo") }, enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth().height(wmsPrimaryButtonHeight())) { Text("Sıradaki Ekipmana Geç", fontWeight = FontWeight.Bold) }
+                                Text("Bu ekipman bitti. Servisi kaydetmek için şunları da bitirin: " +
+                                    openItems.joinToString(", ") { it.optString("description").ifBlank { it.optString("serviceItemNo") } },
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if(setup.allowTerminalPosting) {
+                                Button({ message = ""; if(signed) { closingFlow = false; dialog = "Servisi Kaydet" } else { closingFlow = true; dialog = "Müşteri İmzası" } },
+                                    enabled = !busy && detailReady && lines.isNotEmpty(),
                                     modifier = Modifier.fillMaxWidth().height(wmsPrimaryButtonHeight()), colors = ButtonDefaults.buttonColors(containerColor = status.success)) {
                                     Text("Servisi Kaydet", fontWeight = FontWeight.Bold)
                                 }
                                 Text(when {
                                     lines.isEmpty() -> "Parça veya işçilik satırı olmadığı için kayıt ofiste yapılır."
-                                    setup.requireSignature && !signed -> "Kaydetmeden önce müşteri imzasını alın."
+                                    setup.requireSignature && !signed -> "Önce müşteri imzası alınır, sonra servis kaydedilir."
                                     signed -> "Müşteri imzası alındı. Servisi kaydedebilirsiniz."
-                                    else -> "İsterseniz önce fotoğraf ve müşteri imzası ekleyin."
+                                    else -> "Önce müşteri imzası istenir (müşteri yoksa imzasız devam edilebilir), sonra servis kaydedilir."
                                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else Text("İş bitirildi. Servis kaydını ofis yapacak.", style = MaterialTheme.typography.bodyMedium, color = status.success, fontWeight = FontWeight.SemiBold)
                         }
@@ -564,9 +590,8 @@ fun ServiceModule() {
     deleteLine?.let { line -> AlertDialog(onDismissRequest = { if(!busy) deleteLine = null }, title = { Text("Satır silinsin mi?") },
         text = { Text(line.optString("description")) }, confirmButton = { Button({ deleteLine = null; execute("deleteLine", "lineNo" to line.optInt("lineNo")) }, enabled = !busy) { Text("Sil") } },
         dismissButton = { TextButton({ deleteLine = null }, enabled = !busy) { Text("Vazgeç") } }) }
-    if(dialog == "Servisi Kaydet") AlertDialog(onDismissRequest = { if(!busy) dialog = "" }, title = { Text("Servis sevkiyatını onayla") },
-        text = { Text(lines.joinToString("\n") { "• ${it.optString("description")}: ${serviceQtyText(it.optDouble("quantity", 0.0))} ${it.optString("unitOfMeasureCode")}" } +
-            "\n\nParçalar stoktan düşer, işçilik kaydedilir. Fatura ofiste kesilir.") },
+    if(dialog == "Servisi Kaydet") AlertDialog(onDismissRequest = { if(!busy) dialog = "" }, title = { Text("Servisi kaydet") },
+        text = { Text(serviceClosingSummary(itemLines, lines, isSigned())) },
         confirmButton = { Button({ runJob {
             try {
                 val response = action("postShipment", "consume" to false)
@@ -574,8 +599,13 @@ fun ServiceModule() {
                 dialog = ""; order = null
             } finally { refreshAfterAction() }
         } }, enabled = !busy) { Text("Kaydet") } }, dismissButton = { TextButton({ dialog = "" }, enabled = !busy) { Text("Vazgeç") } })
-    if(dialog == "Müşteri İmzası") SheetScaffold(onDismiss = { if(!busy) dialog = "" }) {
+    if(dialog == "Müşteri İmzası") SheetScaffold(onDismiss = { if(!busy) { dialog = ""; closingFlow = false } }) {
+        if(closingFlow) Text("Son adım: müşteriye imzalatın, ardından servis kaydedilir.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        StatusText(message)
         ServiceSignature(busy, onSave = { attach(it, true) })
+        if(closingFlow && !setup.requireSignature) TextButton({ closingFlow = false; message = ""; dialog = "Servisi Kaydet" }, enabled = !busy,
+            modifier = Modifier.fillMaxWidth()) { Text("Müşteri yok — imzasız devam et") }
     }
     if(dialog == "Yeni Servis") SheetScaffold(onDismiss = { if(!busy) dialog = "" }) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -809,6 +839,7 @@ fun ServiceModule() {
             if(dialog == "İşi Bitir") StatusText(message)
             Button({
                 runJob {
+                    var finishedNow = false
                     try {
                         val line = "serviceItemLineNo" to selectedLine
                         val stepOrderId = order?.optString("id").orEmpty()
@@ -817,8 +848,13 @@ fun ServiceModule() {
                         when(dialog) {
                             "Beklet" -> { require(value("repairStatusCode").isNotBlank()) { "Bekletme nedenini seçin." }; action("setRepairStatus", line, "repairStatusCode" to value("repairStatusCode")) }
                             "İşi Bitir" -> {
-                                require(hours != null && hours.isFinite() && hours >= 0) { "Geçerli saat girin." }
-                                require(value("resolutionCode").isNotBlank() || value("resolutionNote").isNotBlank()) { "Ne yapıldığını seçin veya açıklama yazın." }
+                                serviceFinishProblem(
+                                    catalog["serviceFaultAreas"].orEmpty().isNotEmpty(), value("faultAreaCode"),
+                                    catalog["serviceSymptomCodes"].orEmpty().isNotEmpty(), value("symptomCode"),
+                                    catalog["serviceResolutionCodes"].orEmpty().isNotEmpty(), value("resolutionCode"), value("resolutionNote").trim(),
+                                    hours, if(laborSaved) 1.0 else value("laborAlready").replace(',', '.').toDoubleOrNull() ?: 0.0,
+                                )?.let { problem -> throw IllegalArgumentException(problem) }
+                                hours!!
                                 check(checklistLoaded) { "Kontrol listesi yüklenemedi. Pencereyi kapatıp yeniden açın." }
                                 serviceChecklistProblem(checklist, values)?.let { problem -> throw IllegalArgumentException(problem) }
                                 // Save labor before finishWork: a finished order rejects new lines.
@@ -833,6 +869,7 @@ fun ServiceModule() {
                                 if(checklist.isEmpty()) action("finishWork", *finishFields)
                                 else action("finishWorkWithChecklist", *finishFields, "checklistAnswers" to serviceChecklistAnswersJson(checklist, values))
                                 reportLocation("finish", stepOrderId, stepLine)
+                                finishedNow = true
                             }
                             "İşçilik Ekle" -> {
                                 require(hours != null && hours.isFinite() && hours > 0) { "Sıfırdan büyük saat girin." }
@@ -859,6 +896,7 @@ fun ServiceModule() {
                         }
                         dialog = ""; laborSaved = false; message = "İşlem tamamlandı."
                     } finally { refreshAfterAction() }
+                    if(finishedNow) continueClosing()
                 }
             }, enabled = !busy && (detailReady || laborSaved), modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Text(if(laborSaved) "İşi Bitirmeyi Tekrar Dene" else if(dialog == "İşi Bitir") "İşi Bitir" else "Kaydet", fontWeight = FontWeight.Bold)
