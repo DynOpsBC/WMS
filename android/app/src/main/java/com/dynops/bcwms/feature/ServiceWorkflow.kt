@@ -114,10 +114,10 @@ fun serviceLogTypeLabel(value: String): String = when(serviceEnumName(value)) {
     "Note" -> "Not"; "Fault Note" -> "Arıza notu"; "Resolution Note" -> "Çözüm notu"; "Internal Note" -> "Dahili not"
     "Order Description" -> "Sipariş açıklaması"; "Created" -> "Servis açıldı"; "Assigned" -> "Teknisyen atandı"; "Started" -> "İşe başlandı"
     "On Hold" -> "Bekletildi"; "Labor" -> "İşçilik"; "Part" -> "Parça"; "Finished" -> "İş bitirildi"; "Posted" -> "Servis kaydedildi"
-    "Attachment" -> "Ek"; "Line Deleted" -> "Satır silindi"; else -> serviceEnumName(value)
+    "Attachment" -> "Ek"; "Line Deleted" -> "Satır silindi"; "Checklist" -> "Kontrol listesi"; else -> serviceEnumName(value)
 }
 /** Typed texts (notes, descriptions) stand out in the history; job steps stay in the background. */
-fun serviceLogIsNote(value: String): Boolean = serviceEnumName(value) in setOf("Note", "Fault Note", "Resolution Note", "Internal Note", "Order Description", "Created")
+fun serviceLogIsNote(value: String): Boolean = serviceEnumName(value) in setOf("Note", "Fault Note", "Resolution Note", "Internal Note", "Order Description", "Created", "Checklist")
 /** BC stores log times in UTC ("2026-11-17T09:24:13.063Z"); the technician reads his own clock. */
 fun serviceLogTimeText(value: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String = runCatching {
     java.time.Instant.parse(value).atZone(zone).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
@@ -157,4 +157,34 @@ fun serviceAddressText(address: String, address2: String, postCode: String, city
         if (parts.none { serviceSearchKey(it).contains(key) }) parts.add(part)
     }
     return parts.joinToString(" ")
+}
+
+/** One checklist question asked in "İşi Bitir" (BC 1.14.0.10+, serviceChecklistQuestions). */
+data class ServiceCheckQuestion(val group: String, val lineNo: Int, val question: String, val answerType: String, val required: Boolean) {
+    val key: String get() = "chk|$group|$lineNo"
+}
+/** The general questions (blank group) first, then the questions of the service item's group. */
+fun serviceChecklistFor(rows: List<JSONObject>, itemGroup: String): List<ServiceCheckQuestion> = rows
+    .map { ServiceCheckQuestion(it.optString("serviceItemGroupCode"), it.optInt("lineNo"), it.optString("question"),
+        serviceEnumName(it.optString("answerType", "YesNo")), it.optBoolean("required")) }
+    .filter { it.question.isNotBlank() && (it.group.isBlank() || it.group.equals(itemGroup, true)) }
+    .sortedWith(compareBy<ServiceCheckQuestion>({ it.group.isNotBlank() }, { it.lineNo }))
+private val SERVICE_PLAIN_NUMBER = Regex("^-?\\d+([.,]\\d+)?$")
+/** First required question left unanswered, or a number answer that is not a number. */
+fun serviceChecklistProblem(questions: List<ServiceCheckQuestion>, values: Map<String, String>): String? {
+    for (q in questions) {
+        val answer = values[q.key].orEmpty().trim()
+        if (answer.isEmpty()) { if (q.required) return "Kontrol listesindeki \"${q.question}\" sorusunu cevaplayın."; continue }
+        if (q.answerType == "Number" && !SERVICE_PLAIN_NUMBER.matches(answer)) return "\"${q.question}\" sorusu için sayı girin."
+    }
+    return null
+}
+fun serviceChecklistAnswersJson(questions: List<ServiceCheckQuestion>, values: Map<String, String>): String {
+    val array = org.json.JSONArray()
+    questions.forEach { q ->
+        val answer = values[q.key].orEmpty().trim()
+        if (answer.isNotEmpty()) array.put(JSONObject().put("group", q.group).put("lineNo", q.lineNo)
+            .put("answer", if (q.answerType == "Number") answer.replace(',', '.') else answer))
+    }
+    return array.toString()
 }

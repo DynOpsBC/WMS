@@ -68,6 +68,14 @@ page 72190 "DOPS Svc Seed API"
     end;
 
     [ServiceEnabled]
+    procedure seedChecklist(): Text
+    var
+        Seeder: Codeunit "DOPS Svc Seeder";
+    begin
+        exit(Seeder.SeedChecklist());
+    end;
+
+    [ServiceEnabled]
     procedure runSeed(): Text
     var
         Seeder: Codeunit "DOPS Svc Seeder";
@@ -85,7 +93,7 @@ codeunit 72191 "DOPS Svc Seeder"
     Permissions = tabledata Resource = RIM, tabledata "Resource Unit of Measure" = RIM, tabledata "Service Item" = RIM,
         tabledata "Service Item Group" = RIM, tabledata "Service Header" = RIMD, tabledata "Service Item Line" = RIM,
         tabledata "Symptom Code" = RIM, tabledata "Resolution Code" = RIM, tabledata "Fault Code" = RIM, tabledata "Fault Area" = RIM,
-        tabledata "DOPSWHS Service Setup" = RIM, tabledata "Service Mgt. Setup" = RIM, tabledata "No. Series" = RI, tabledata "No. Series Line" = RI, tabledata "DOPSWHS Service Technician" = RIM;
+        tabledata "DOPSWHS Service Setup" = RIM, tabledata "Service Mgt. Setup" = RIM, tabledata "No. Series" = RI, tabledata "No. Series Line" = RI, tabledata "DOPSWHS Service Technician" = RIM, tabledata "DOPSWHS Service Check Question" = RIM;
 
     var
         Log: TextBuilder;
@@ -135,6 +143,35 @@ codeunit 72191 "DOPS Svc Seeder"
         SetPriority(OrderNo, 1);
         Allocate(OrderNo, 'TEKN01', 3);
         exit(Log.ToText());
+    end;
+
+    /// <summary>Demo checklist: one general question and two for the KONVEYOR group.</summary>
+    procedure SeedChecklist(): Text
+    var
+        EnvInfo: Codeunit "Environment Information";
+    begin
+        if not EnvInfo.IsSandbox() then
+            Error('Bu demo verisi yalnız sandbox ortamında oluşturulabilir.');
+        AddServiceItemGroup('KONVEYOR', 'Konveyör hatları');
+        AddQuestion('', 10000, 'Çalışma alanı temizlendi, emniyet kilitleri kaldırıldı mı?', Enum::"DOPSWHS Svc Check Answer Type"::YesNo, true);
+        AddQuestion('KONVEYOR', 10000, 'Bant gerginliği ölçümü (mm)', Enum::"DOPSWHS Svc Check Answer Type"::Number, true);
+        AddQuestion('KONVEYOR', 20000, 'Rulo ve rulman gözlemi', Enum::"DOPSWHS Svc Check Answer Type"::Text, false);
+        exit(Log.ToText());
+    end;
+
+    local procedure AddQuestion(GroupCode: Code[10]; LineNo: Integer; QuestionText: Text[250]; AnswerType: Enum "DOPSWHS Svc Check Answer Type"; IsRequired: Boolean)
+    var
+        Q: Record "DOPSWHS Service Check Question";
+    begin
+        if Q.Get(GroupCode, LineNo) then exit;
+        Q.Init();
+        Q."Service Item Group Code" := GroupCode;
+        Q."Line No." := LineNo;
+        Q.Question := QuestionText;
+        Q."Answer Type" := AnswerType;
+        Q.Required := IsRequired;
+        Q.Insert();
+        Log.AppendLine('checklist ' + GroupCode + ' ' + Format(LineNo));
     end;
 
     procedure AddExtraOrder(): Text

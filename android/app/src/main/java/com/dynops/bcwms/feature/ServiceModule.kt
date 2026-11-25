@@ -66,6 +66,8 @@ fun ServiceModule() {
     var customerSalesOrders by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var logEntries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var historyOpen by remember { mutableStateOf(false) }
+    var checklist by remember { mutableStateOf<List<ServiceCheckQuestion>>(emptyList()) }
+    var checklistLoaded by remember { mutableStateOf(false) }
     fun value(key: String) = values[key].orEmpty()
     suspend fun fetch(path: String): List<JSONObject> {
         val r = BcApi.getAllPages(context, path)
@@ -202,6 +204,8 @@ fun ServiceModule() {
             // The elapsed time is replaced by a zero suggestion only when labor was really entered before.
         }
         catalog = emptyMap()
+        checklist = emptyList()
+        checklistLoaded = false
         dialog = name
         runJob {
             val names = when(name) {
@@ -211,6 +215,16 @@ fun ServiceModule() {
                 else -> emptyList()
             }
             catalog = names.associateWith { fetch(it) }
+            if(name == "İşi Bitir") {
+                // Checklist of the service item (BC 1.14.0.10+); an older BC has none and finishes as before.
+                val group = itemLines.firstOrNull { it.optInt("lineNo") == selectedLine }?.optString("serviceItemGroupCode").orEmpty()
+                // Only a BC without the endpoint (404) counts as "no checklist"; any other failure blocks
+                // finishing, so a required question is never skipped by a network error.
+                val r = BcApi.getAllPages(context, "serviceChecklistQuestions")
+                check(r.complete || r.error?.httpCode == 404) { "Kontrol listesi yüklenemedi: " + BcApi.errorMessage(r.error?.body.orEmpty()) }
+                checklist = serviceChecklistFor(if(r.complete) r.rows else emptyList(), group)
+                checklistLoaded = true
+            }
         }
     }
     fun openNewService() {
@@ -711,6 +725,29 @@ fun ServiceModule() {
                     chips("resolutionCode", "Ne yapıldı?", catalog["serviceResolutionCodes"].orEmpty(), "3")
                     OutlinedTextField(value("resolutionNote"), { values = values + ("resolutionNote" to it) }, label = { Text("Açıklama (yapılan işi kısaca yazın)") },
                         minLines = 3, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    if(checklist.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text("Kontrol listesi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        checklist.forEach { q ->
+                            val title = q.question + if(q.required) " *" else ""
+                            when(q.answerType) {
+                                "YesNo" -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(title, style = MaterialTheme.typography.bodyMedium)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("Yes" to "Evet", "No" to "Hayır").forEach { (code, label) ->
+                                            FilterChip(value(q.key) == code, { values = values + (q.key to if(value(q.key) == code) "" else code) },
+                                                label = { Text(label, style = MaterialTheme.typography.bodyLarge) }, enabled = !busy, modifier = Modifier.heightIn(min = 40.dp))
+                                        }
+                                    }
+                                }
+                                else -> OutlinedTextField(value(q.key), { values = values + (q.key to it) }, label = { Text(title) }, enabled = !busy,
+                                    singleLine = q.answerType == "Number",
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if(q.answerType == "Number")
+                                        androidx.compose.ui.text.input.KeyboardType.Decimal else androidx.compose.ui.text.input.KeyboardType.Text),
+                                    modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                     HorizontalDivider()
                     Text("İşçilik", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -742,6 +779,8 @@ fun ServiceModule() {
             if(dialog == "İşçilik Ekle") field("hours", "İşçilik saati")
             if(dialog == "İşçilik Ekle") choose("workTypeCode", "İş türü", catalog["serviceWorkTypes"].orEmpty())
             if(dialog == "İşçilik Ekle") field("description", "Açıklama")
+            // The finish form is long; repeat the message next to the button so a missing answer is seen.
+            if(dialog == "İşi Bitir") StatusText(message)
             Button({
                 runJob {
                     try {
@@ -752,6 +791,8 @@ fun ServiceModule() {
                             "İşi Bitir" -> {
                                 require(hours != null && hours.isFinite() && hours >= 0) { "Geçerli saat girin." }
                                 require(value("resolutionCode").isNotBlank() || value("resolutionNote").isNotBlank()) { "Ne yapıldığını seçin veya açıklama yazın." }
+                                check(checklistLoaded) { "Kontrol listesi yüklenemedi. Pencereyi kapatıp yeniden açın." }
+                                serviceChecklistProblem(checklist, values)?.let { problem -> throw IllegalArgumentException(problem) }
                                 // Save labor before finishWork: a finished order rejects new lines.
                                 // Retain this flag on failure so retry never repeats saved labor.
                                 if(!laborSaved && hours > 0) {
@@ -759,8 +800,10 @@ fun ServiceModule() {
                                     laborSaved = true
                                 }
                                 // BC picks the fault code from the fault area and the problem; the terminal never asks for it.
-                                action("finishWork", line, "faultAreaCode" to value("faultAreaCode"), "symptomCode" to value("symptomCode"), "faultCode" to "",
+                                val finishFields = arrayOf<Pair<String, Any>>(line, "faultAreaCode" to value("faultAreaCode"), "symptomCode" to value("symptomCode"), "faultCode" to "",
                                     "resolutionCode" to value("resolutionCode"), "resolutionNote" to value("resolutionNote").trim())
+                                if(checklist.isEmpty()) action("finishWork", *finishFields)
+                                else action("finishWorkWithChecklist", *finishFields, "checklistAnswers" to serviceChecklistAnswersJson(checklist, values))
                             }
                             "İşçilik Ekle" -> {
                                 require(hours != null && hours.isFinite() && hours > 0) { "Sıfırdan büyük saat girin." }

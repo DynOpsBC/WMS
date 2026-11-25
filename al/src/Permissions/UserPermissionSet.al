@@ -32,6 +32,8 @@ permissionset 72095 "DOPSWHS-USER"
         page "DOPSWHS Svc Log API" = X,
         page "DOPSWHS Service Log" = X,
         page "DOPSWHS Service Summary" = X,
+        page "DOPSWHS Service Checklist" = X,
+        page "DOPSWHS Svc Checklist API" = X,
 
         tabledata "DOPSWHS Service Setup" = R,
         table "DOPSWHS Service Setup" = X,
@@ -47,6 +49,8 @@ permissionset 72095 "DOPSWHS-USER"
         codeunit "DOPSWHS Service Summary Data" = X,
         tabledata "DOPSWHS Service Log Entry" = RIM,
         table "DOPSWHS Service Log Entry" = X,
+        tabledata "DOPSWHS Service Check Question" = R,
+        table "DOPSWHS Service Check Question" = X,
         tabledata "DOPSWHS Setup" = R,
         tabledata "DOPSWHS Device Configuration" = R,
         tabledata "DOPSWHS Device Menu" = R,

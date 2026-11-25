@@ -204,4 +204,33 @@ class ServiceWorkflowTest {
         assertEquals("9999-12-31", serviceDateSortKey(""))
         assertEquals("2026-11-17", serviceDateSortKey("2026-11-17T00:00:00Z"))
     }
+    @Test fun `checklist keeps general and own-group questions, general first`() {
+        val rows = listOf(
+            JSONObject().put("serviceItemGroupCode", "BANT").put("lineNo", 10000).put("question", "Bant gerginliği (mm)").put("answerType", "Number").put("required", true),
+            JSONObject().put("serviceItemGroupCode", "").put("lineNo", 20000).put("question", "Alan temizlendi mi?").put("answerType", "YesNo").put("required", true),
+            JSONObject().put("serviceItemGroupCode", "MOTOR").put("lineNo", 10000).put("question", "Motor sesi").put("answerType", "Text").put("required", false))
+        val q = serviceChecklistFor(rows, "bant")
+        assertEquals(listOf("Alan temizlendi mi?", "Bant gerginliği (mm)"), q.map { it.question })
+        assertEquals("YesNo", q[0].answerType)
+    }
+    @Test fun `checklist requires answers, checks numbers and sends only answered questions`() {
+        val q = listOf(ServiceCheckQuestion("", 10000, "Alan temizlendi mi?", "YesNo", true),
+            ServiceCheckQuestion("BANT", 10000, "Gerginlik", "Number", false),
+            ServiceCheckQuestion("BANT", 20000, "Not", "Text", false))
+        assertEquals("Kontrol listesindeki \"Alan temizlendi mi?\" sorusunu cevaplayın.", serviceChecklistProblem(q, emptyMap()))
+        val values = mapOf(q[0].key to "Yes", q[1].key to "abc")
+        assertEquals("\"Gerginlik\" sorusu için sayı girin.", serviceChecklistProblem(q, values))
+        assertNotNull(serviceChecklistProblem(q, values + (q[1].key to "1e3")))
+        val ok = values + (q[1].key to "12,5")
+        assertNull(serviceChecklistProblem(q, ok))
+        val sent = org.json.JSONArray(serviceChecklistAnswersJson(q, ok))
+        assertEquals(2, sent.length())
+        assertEquals("BANT", sent.getJSONObject(1).getString("group"))
+        assertEquals(10000, sent.getJSONObject(1).getInt("lineNo"))
+        assertEquals("12.5", sent.getJSONObject(1).getString("answer"))
+    }
+    @Test fun `checklist log entries read as notes`() {
+        assertEquals("Kontrol listesi", serviceLogTypeLabel("Checklist"))
+        assertTrue(serviceLogIsNote("Checklist"))
+    }
 }

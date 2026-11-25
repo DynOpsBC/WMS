@@ -110,6 +110,13 @@ page 72105 "DOPSWHS Service Orders API"
     end;
 
     [ServiceEnabled]
+    procedure finishWorkWithChecklist(serviceItemLineNo: Integer; faultAreaCode: Code[10]; symptomCode: Code[10]; faultCode: Code[10]; resolutionCode: Code[10]; resolutionNote: Text; checklistAnswers: Text): Text
+    begin
+        Mgt.FinishWorkWithChecklist(Rec."No.", ResolveLine(serviceItemLineNo), faultAreaCode, symptomCode, faultCode, resolutionCode, resolutionNote, checklistAnswers);
+        exit('OK');
+    end;
+
+    [ServiceEnabled]
     procedure addLabor(serviceItemLineNo: Integer; hours: Decimal; workTypeCode: Code[10]; description: Text): Text
     begin
         exit(Format(Mgt.AddLabor(Rec."No.", ResolveLine(serviceItemLineNo), hours, workTypeCode, description), 0, 9));

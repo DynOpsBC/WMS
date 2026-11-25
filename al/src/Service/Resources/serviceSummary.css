@@ -108,6 +108,8 @@ html, body { height: 100%; margin: 0; padding: 0; }
 .ss-log-text { margin-top: 2px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ss-log li.is-note .ss-log-text { padding: 8px 12px; margin-top: 4px; background: #f7f8fa; border: 1px solid var(--ss-line); border-radius: 8px; font-size: 14px; }
 .ss-log li.is-step .ss-log-text { color: var(--ss-muted); }
+.ss-log li.is-internal .ss-log-text { background: #fff8e6; border-color: #f0d9a0; }
+.ss-log-head span.ss-internal { color: #8a5a00; font-weight: 600; }
 
 .ss-muted { margin: 0; color: var(--ss-muted); }
 .ss-empty { padding: 40px 0; text-align: center; color: var(--ss-muted); }

@@ -23,6 +23,7 @@
       history: 'Servis geçmişi ve notlar', noHistory: 'Bu servis için kayıtlı not yok.',
       terminal: 'Terminal', office: 'BC', shipments: 'Servis sevkiyatı',
       generated: 'Hazırlanma', services: '{0} servis kaydı', notAssigned: 'Atanmadı',
+      internalOnly: 'Yalnız ofis · müşteri çıktısında yer almaz',
       colNo: 'No'
     },
     en: {
@@ -44,12 +45,15 @@
       history: 'Service history and notes', noHistory: 'No notes recorded for this service.',
       terminal: 'Terminal', office: 'BC', shipments: 'Service shipment',
       generated: 'Generated', services: '{0} service orders', notAssigned: 'Not assigned',
+      internalOnly: 'Office only · left out of the customer copy',
       colNo: 'No.'
     }
   };
   var STATUS_KEY = { pending: 'pending', inprocess: 'inprocess', onhold: 'onhold', finished: 'finishedSt', posted: 'posted', closed: 'closed' };
   // Steps of the job read as a timeline; typed texts read as notes.
-  var NOTE_TYPES = { Note: 1, 'Fault Note': 1, 'Resolution Note': 1, 'Internal Note': 1, 'Order Description': 1, Created: 1 };
+  var NOTE_TYPES = { Note: 1, 'Fault Note': 1, 'Resolution Note': 1, 'Internal Note': 1, 'Order Description': 1, Created: 1, Checklist: 1 };
+  // Internal notes stay on the office screen; printed and copied summaries go to the customer.
+  var INTERNAL_TYPES = { 'Internal Note': 1 };
 
   var state = { locale: 'tr', data: null };
   var els = {};
@@ -149,7 +153,9 @@
     if (!log.length) { return '<p class="ss-muted">' + esc(t('noHistory')) + '</p>'; }
     return '<ol class="ss-log">' + log.map(function (e) {
       var isNote = !!NOTE_TYPES[e.type];
-      return '<li class="' + (isNote ? 'is-note' : 'is-step') + '"><div class="ss-log-head"><b>' + esc(e.typeText) + '</b>' +
+      var isInternal = !!INTERNAL_TYPES[e.type];
+      return '<li class="' + (isNote ? 'is-note' : 'is-step') + (isInternal ? ' is-internal no-print' : '') + '"><div class="ss-log-head"><b>' + esc(e.typeText) + '</b>' +
+        (isInternal ? '<span class="ss-internal">' + esc(t('internalOnly')) + '</span>' : '') +
         '<span>' + esc(stampText(e.at)) + (e.who ? ' · ' + esc(e.who) : '') + '</span>' +
         '<span class="ss-src">' + esc(e.terminal ? t('terminal') : t('office')) + '</span></div>' +
         (e.text ? '<div class="ss-log-text">' + esc(e.text) + '</div>' : '') + '</li>';
@@ -229,7 +235,7 @@
         out.push(t('work') + ':');
         lines.forEach(function (l) { out.push('  - ' + t(l.kind) + ': ' + l.description + ' · ' + num(l.quantity) + ' ' + (l.unit || '')); });
       }
-      var log = o.log || [];
+      var log = (o.log || []).filter(function (e) { return !INTERNAL_TYPES[e.type]; });
       if (log.length) {
         out.push(t('history') + ':');
         log.forEach(function (e) { out.push('  - ' + stampText(e.at) + ' ' + (e.who ? e.who + ' · ' : '') + e.typeText + (e.text ? ': ' + e.text : '')); });

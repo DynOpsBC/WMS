@@ -64,6 +64,12 @@ pageextension 72120 "DOPSWHS Svc Business Mgr RC" extends "Business Manager Role
                     Caption = 'Service Technicians';
                     RunObject = page "DOPSWHS Service Technicians";
                 }
+                action(DOPSWHSServiceChecklist)
+                {
+                    ApplicationArea = DOPSWHSService;
+                    Caption = 'Service Checklist';
+                    RunObject = page "DOPSWHS Service Checklist";
+                }
                 action(DOPSWHSServiceSetup)
                 {
                     ApplicationArea = DOPSWHSService;

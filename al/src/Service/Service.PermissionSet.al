@@ -29,6 +29,8 @@ permissionset 72100 "DOPSWHS SERVICE"
         page "DOPSWHS Svc Log API" = X,
         page "DOPSWHS Service Log" = X,
         page "DOPSWHS Service Summary" = X,
+        page "DOPSWHS Service Checklist" = X,
+        page "DOPSWHS Svc Checklist API" = X,
 
         tabledata "DOPSWHS Service Setup" = RIMD,
         table "DOPSWHS Service Setup" = X,
@@ -44,6 +46,8 @@ permissionset 72100 "DOPSWHS SERVICE"
         codeunit "DOPSWHS Service Summary Data" = X,
         tabledata "DOPSWHS Service Log Entry" = RIM,
         table "DOPSWHS Service Log Entry" = X,
+        tabledata "DOPSWHS Service Check Question" = RIMD,
+        table "DOPSWHS Service Check Question" = X,
         tabledata "Service Header" = RIMD,
         tabledata "Service Item Line" = RIMD,
         tabledata "Service Line" = RIMD,

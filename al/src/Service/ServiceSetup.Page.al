@@ -29,6 +29,7 @@ page 72100 "DOPSWHS Service Setup"
         area(Processing)
         {
             action(Technicians) { ApplicationArea = All; Caption = 'Service Technicians'; RunObject = page "DOPSWHS Service Technicians"; }
+            action(Checklist) { ApplicationArea = All; Caption = 'Service Checklist'; Image = CheckList; RunObject = page "DOPSWHS Service Checklist"; }
             action(Dispatch) { ApplicationArea = All; Caption = 'Service Management'; RunObject = page "DOPSWHS Service Board"; }
             action(CreateDefaults)
             {

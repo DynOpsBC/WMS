@@ -18,4 +18,5 @@ enum 72100 "DOPSWHS Service Log Type"
     value(12; Posted) { Caption = 'Service Posted'; }
     value(13; Attachment) { Caption = 'Attachment'; }
     value(14; "Line Deleted") { Caption = 'Line Deleted'; }
+    value(15; Checklist) { Caption = 'Checklist'; }
 }

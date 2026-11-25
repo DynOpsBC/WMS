@@ -17,7 +17,8 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         tabledata Resource = R,
         tabledata "Service Item" = R,
         tabledata "Work Type" = R,
-        tabledata Location = R;
+        tabledata Location = R,
+        tabledata "DOPSWHS Service Check Question" = R;
 
     procedure EnsureSetup()
     var
@@ -298,6 +299,99 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         ItemLine.Validate("Finishing Date", LocalToday());
         ItemLine.Validate("Finishing Time", LocalTime());
         ItemLine.Modify(true);
+    end;
+
+    /// <summary>
+    /// "İşi Bitir" with the checklist of the service item: the answers are checked against the
+    /// questions set up for its service item group (and the general ones), written to the service
+    /// log and then the job is finished. Nothing is kept when a required answer is missing.
+    /// Answers: JSON array of { "group": "", "lineNo": 10000, "answer": "Yes" }.
+    /// </summary>
+    procedure FinishWorkWithChecklist(OrderNo: Code[20]; SILineNo: Integer; FaultArea: Code[10]; Symptom: Code[10]; Fault: Code[10]; Resolution: Code[10]; ResolutionNote: Text; Answers: Text)
+    var
+        ItemLine: Record "Service Item Line";
+        Question: Record "DOPSWHS Service Check Question";
+        Given: Dictionary of [Text, Text];
+        Lines: List of [Text];
+        Answer: Text;
+        LineText: Text;
+    begin
+        PrepareItem(ItemLine, OrderNo, SILineNo);
+        ReadChecklistAnswers(Answers, Given);
+        Question.SetFilter("Service Item Group Code", '%1|%2', '', ItemLine."Service Item Group Code");
+        Question.SetRange(Blocked, false);
+        if Question.FindSet() then
+            repeat
+                Answer := '';
+                if Given.Get(ChecklistKey(Question."Service Item Group Code", Question."Line No."), Answer) then
+                    Answer := Answer.Trim();
+                if Answer = '' then begin
+                    if Question.Required then
+                        Error(ChecklistRequiredErr, Question.Question);
+                end else
+                    Lines.Add(StrSubstNo(ChecklistLogTxt, Question.Question, ChecklistAnswerText(Question, Answer)));
+            until Question.Next() = 0;
+        foreach LineText in Lines do
+            ServiceLog.Add(OrderNo, ItemLine."Line No.", Enum::"DOPSWHS Service Log Type"::Checklist, CopyStr(LineText, 1, 2048));
+        FinishWork(OrderNo, ItemLine."Line No.", FaultArea, Symptom, Fault, Resolution, ResolutionNote);
+    end;
+
+    local procedure ReadChecklistAnswers(Answers: Text; var Given: Dictionary of [Text, Text])
+    var
+        Items: JsonArray;
+        Token: JsonToken;
+        Item: JsonObject;
+        Value: JsonToken;
+        GroupCode: Text;
+        LineNo: Integer;
+    begin
+        if Answers.Trim() = '' then
+            exit;
+        if not Items.ReadFrom(Answers) then
+            Error(ChecklistFormatErr);
+        foreach Token in Items do begin
+            if not Token.IsObject() then
+                Error(ChecklistFormatErr);
+            Item := Token.AsObject();
+            GroupCode := '';
+            if Item.Get('group', Value) then
+                if Value.IsValue() and not Value.AsValue().IsNull() then
+                    GroupCode := Value.AsValue().AsText();
+            if not (Item.Get('lineNo', Value) and Value.IsValue()) then
+                Error(ChecklistFormatErr);
+            LineNo := Value.AsValue().AsInteger();
+            if Item.Get('answer', Value) and Value.IsValue() and not Value.AsValue().IsNull() then
+                Given.Set(ChecklistKey(CopyStr(GroupCode, 1, 10), LineNo), Value.AsValue().AsText());
+        end;
+    end;
+
+    local procedure ChecklistKey(GroupCode: Code[10]; LineNo: Integer): Text
+    begin
+        exit(UpperCase(GroupCode) + '|' + Format(LineNo, 0, 9));
+    end;
+
+    local procedure ChecklistAnswerText(Question: Record "DOPSWHS Service Check Question"; Answer: Text): Text
+    var
+        Number: Decimal;
+    begin
+        case Question."Answer Type" of
+            Question."Answer Type"::YesNo:
+                case UpperCase(Answer) of
+                    'YES', 'EVET', 'TRUE':
+                        exit(YesTxt);
+                    'NO', 'HAYIR', 'FALSE':
+                        exit(NoTxt);
+                    else
+                        Error(ChecklistYesNoErr, Question.Question);
+                end;
+            Question."Answer Type"::Number:
+                begin
+                    if not Evaluate(Number, Answer.Replace(',', '.'), 9) then
+                        Error(ChecklistNumberErr, Question.Question);
+                    exit(NumText(Number));
+                end;
+        end;
+        exit(CopyStr(Answer, 1, 1000));
     end;
 
     procedure AddLabor(OrderNo: Code[20]; SILineNo: Integer; Hours: Decimal; WorkTypeCode: Code[10]; Description: Text): Integer
@@ -842,5 +936,12 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         EmptyAttachmentErr: Label 'Ek dosyası boş.';
         CustomerRequiredErr: Label 'Müşteri seçin.';
         DescriptionRequiredErr: Label 'Arıza açıklaması girin.';
+        ChecklistLogTxt: Label '%1: %2', Comment = '%1 = Kontrol sorusu, %2 = Cevap';
+        ChecklistRequiredErr: Label 'Kontrol listesindeki "%1" sorusunu cevaplayın.', Comment = '%1 = Kontrol sorusu';
+        ChecklistYesNoErr: Label '"%1" sorusu için Evet veya Hayır seçin.', Comment = '%1 = Kontrol sorusu';
+        ChecklistNumberErr: Label '"%1" sorusu için sayı girin.', Comment = '%1 = Kontrol sorusu';
+        ChecklistFormatErr: Label 'Kontrol listesi cevapları okunamadı.';
+        YesTxt: Label 'Evet';
+        NoTxt: Label 'Hayır';
         ServiceItemCustomerErr: Label '%1 servis maddesi %2 müşterisine ait değil.', Comment = '%1 = Servis maddesi no, %2 = Müşteri no';
 }
