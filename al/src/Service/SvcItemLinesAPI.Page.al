@@ -50,6 +50,8 @@ page 72106 "DOPSWHS Svc Item Lines API"
                 field(symptomText; symptomTextValue) { Caption = 'symptomText'; }
                 field(resolutionText; resolutionTextValue) { Caption = 'resolutionText'; }
                 field(repairStatusText; repairStatusTextValue) { Caption = 'repairStatusText'; }
+                field(serviceLocationCode; serviceLocationCodeValue) { Caption = 'serviceLocationCode'; }
+                field(locationPath; locationPathValue) { Caption = 'locationPath'; }
             }
         }
     }
@@ -74,6 +76,12 @@ page 72106 "DOPSWHS Svc Item Lines API"
             resolutionTextValue := ResolutionCode.Description;
         if RepairStatus.Get(Rec."Repair Status Code") then
             repairStatusTextValue := RepairStatus.Description;
+        // '' while service locations are switched off or the service item has none.
+        serviceLocationCodeValue := Planning.LocationCode(Rec."Service Item No.");
+        if serviceLocationCodeValue <> '' then
+            locationPathValue := Planning.LocationPath(Rec."Service Item No.")
+        else
+            locationPathValue := '';
     end;
     var
         priorityValue: Text;
@@ -81,4 +89,7 @@ page 72106 "DOPSWHS Svc Item Lines API"
         symptomTextValue: Text;
         resolutionTextValue: Text;
         repairStatusTextValue: Text;
+        Planning: Codeunit "DOPSWHS Service Planning";
+        serviceLocationCodeValue: Code[20];
+        locationPathValue: Text;
 }

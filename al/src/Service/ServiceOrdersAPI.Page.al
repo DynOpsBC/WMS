@@ -55,6 +55,16 @@ page 72105 "DOPSWHS Service Orders API"
                 field(allocatedHours; allocatedHoursValue) { Caption = 'allocatedHours'; }
                 field(noOfServiceItemLines; noOfServiceItemLinesValue) { Caption = 'noOfServiceItemLines'; }
                 field(awaitingPost; awaitingPostValue) { Caption = 'awaitingPost'; }
+                // 1.14.0.16 — empty while the feature is switched off in Service Terminal Setup.
+                field(slaState; slaStateValue) { Caption = 'slaState'; }
+                field(slaDueAt; slaDueAtValue) { Caption = 'slaDueAt'; }
+                field(slaRemainingMinutes; slaRemainingMinutesValue) { Caption = 'slaRemainingMinutes'; }
+                field(slaResponded; slaRespondedValue) { Caption = 'slaResponded'; }
+                field(assignedResourceNo; assignedResourceNoValue) { Caption = 'assignedResourceNo'; }
+                field(assignedResourceName; assignedResourceNameValue) { Caption = 'assignedResourceName'; }
+                field(assignedDate; assignedDateValue) { Caption = 'assignedDate'; }
+                field(assignedToMe; assignedToMeValue) { Caption = 'assignedToMe'; }
+                field(locationPath; locationPathValue) { Caption = 'locationPath'; }
             }
         }
     }
@@ -73,6 +83,39 @@ page 72105 "DOPSWHS Service Orders API"
         noOfServiceItemLinesValue := ItemLine.Count();
         // Finished on site and still to be posted ("Kayıt bekleyen" on the terminal).
         awaitingPostValue := (Rec.Status = Rec.Status::Finished) and Mgt.HasUnshippedLines(Rec."No.");
+        SetOptionalValues();
+    end;
+
+    local procedure SetOptionalValues()
+    var
+        Res: Record Resource;
+    begin
+        if not ContextLoaded then begin
+            ContextLoaded := true;
+            if not Setup.Get('') then
+                Clear(Setup);
+            if Mgt.TryCurrentTechnician(Me) then;
+        end;
+        Clear(slaStateValue);
+        Clear(slaDueAtValue);
+        Clear(slaRemainingMinutesValue);
+        Clear(slaRespondedValue);
+        Clear(assignedResourceNoValue);
+        Clear(assignedResourceNameValue);
+        Clear(assignedDateValue);
+        Clear(assignedToMeValue);
+        Clear(locationPathValue);
+        if Setup."Use SLA" then
+            ServiceSla.GetState(Rec, slaStateValue, slaDueAtValue, slaRemainingMinutesValue, slaRespondedValue);
+        if Setup."Use Assignment" then
+            if Planning.PlannedAssignment(Rec."No.", assignedResourceNoValue, assignedDateValue) then begin
+                Res.SetLoadFields(Name);
+                if Res.Get(assignedResourceNoValue) then
+                    assignedResourceNameValue := Res.Name;
+                assignedToMeValue := Me.Active and (Me."Resource No." <> '') and Planning.IsAssignedTo(Rec."No.", Me."Resource No.");
+            end;
+        if Setup."Use Service Locations" then
+            locationPathValue := Planning.OrderLocationPath(Rec."No.");
     end;
 
     local procedure ResolveLine(serviceItemLineNo: Integer): Integer
@@ -86,6 +129,28 @@ page 72105 "DOPSWHS Service Orders API"
     procedure assignTechnician(serviceItemLineNo: Integer; resourceNo: Code[20]; allocationDate: Date; hours: Decimal): Text
     begin
         exit(Format(Mgt.AssignTechnician(Rec."No.", ResolveLine(serviceItemLineNo), resourceNo, allocationDate, hours), 0, 9));
+    end;
+
+    /// <summary>The signed-in technician takes the job for today. Returns his resource no.</summary>
+    [ServiceEnabled]
+    procedure assignToMe(serviceItemLineNo: Integer): Text
+    begin
+        exit(Mgt.AssignToMe(Rec."No.", ResolveLine(serviceItemLineNo)));
+    end;
+
+    /// <summary>Removes the planned assignment of a job that has not been started.</summary>
+    [ServiceEnabled]
+    procedure unassignTechnician(serviceItemLineNo: Integer): Text
+    begin
+        Mgt.UnassignTechnician(Rec."No.", ResolveLine(serviceItemLineNo));
+        exit('ok');
+    end;
+
+    /// <summary>Technicians for the job as a JSON array: those with the needed skills first, then the least busy.</summary>
+    [ServiceEnabled]
+    procedure suggestTechnicians(serviceItemLineNo: Integer): Text
+    begin
+        exit(Mgt.SuggestTechnicians(Rec."No.", ResolveLine(serviceItemLineNo)));
     end;
 
     [ServiceEnabled]
@@ -179,4 +244,18 @@ page 72105 "DOPSWHS Service Orders API"
         allocatedHoursValue: Decimal;
         noOfServiceItemLinesValue: Integer;
         awaitingPostValue: Boolean;
+        Setup: Record "DOPSWHS Service Setup";
+        Me: Record "DOPSWHS Service Technician";
+        ServiceSla: Codeunit "DOPSWHS Service SLA";
+        Planning: Codeunit "DOPSWHS Service Planning";
+        ContextLoaded: Boolean;
+        slaStateValue: Text;
+        slaDueAtValue: DateTime;
+        slaRemainingMinutesValue: Integer;
+        slaRespondedValue: Boolean;
+        assignedResourceNoValue: Code[20];
+        assignedResourceNameValue: Text;
+        assignedDateValue: Date;
+        assignedToMeValue: Boolean;
+        locationPathValue: Text;
 }

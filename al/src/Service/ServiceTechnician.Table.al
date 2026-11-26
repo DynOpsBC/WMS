@@ -30,6 +30,12 @@ table 72101 "DOPSWHS Service Technician"
                     CheckResource();
             end;
         }
+        // Last position the terminal sent while a job was in progress (setup "Track Location While Working").
+        field(7; "Last Latitude"; Decimal) { Caption = 'Last Latitude'; DecimalPlaces = 0 : 6; Editable = false; DataClassification = EndUserIdentifiableInformation; }
+        field(8; "Last Longitude"; Decimal) { Caption = 'Last Longitude'; DecimalPlaces = 0 : 6; Editable = false; DataClassification = EndUserIdentifiableInformation; }
+        field(9; "Last Location At"; DateTime) { Caption = 'Last Location At'; Editable = false; DataClassification = EndUserIdentifiableInformation; }
+        field(10; "Last Location Order No."; Code[20]) { Caption = 'Last Location Order No.'; Editable = false; }
+        field(11; "Last Accuracy (m)"; Decimal) { Caption = 'Last Accuracy (m)'; DecimalPlaces = 0 : 0; Editable = false; }
     }
     keys { key(PK; "User Name") { Clustered = true; } }
     trigger OnInsert()

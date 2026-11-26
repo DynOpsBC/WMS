@@ -8,7 +8,7 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         tabledata "Document Attachment" = RIMD,
         tabledata "Repair Status" = RIMD,
         tabledata "DOPSWHS Service Setup" = RI,
-        tabledata "DOPSWHS Service Technician" = R,
+        tabledata "DOPSWHS Service Technician" = RM,
         tabledata "Fault Code" = RI,
         tabledata "Service Mgt. Setup" = R,
         tabledata "Fault Area" = R,
@@ -64,10 +64,145 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         CurrentTechnician(Tech);
     end;
 
+    /// <summary>
+    /// The office (a technician marked Dispatcher) plans a job for a technician. A job has one
+    /// planned technician per service item: planning it for someone else takes it from the
+    /// technician it was planned for, unless he already started.
+    /// </summary>
     procedure AssignTechnician(OrderNo: Code[20]; SILineNo: Integer; ResourceNo: Code[20]; AllocDate: Date; Hours: Decimal): Integer
     begin
+        AssertAssignmentOn();
         AssertDispatcher();
-        exit(AllocateResource(OrderNo, SILineNo, ResourceNo, AllocDate, Hours, true));
+        exit(PlanResource(OrderNo, SILineNo, ResourceNo, AllocDate, Hours));
+    end;
+
+    /// <summary>
+    /// A technician takes a job for today. A job planned for a colleague can only be moved by a
+    /// dispatcher. Returns the technician's resource no.
+    /// </summary>
+    procedure AssignToMe(OrderNo: Code[20]; SILineNo: Integer): Code[20]
+    var
+        Tech: Record "DOPSWHS Service Technician";
+        ItemLine: Record "Service Item Line";
+        Allocation: Record "Service Order Allocation";
+    begin
+        AssertAssignmentOn();
+        CurrentTechnician(Tech);
+        GetItemLine(ItemLine, OrderNo, SILineNo);
+        if not Tech.Dispatcher then begin
+            FilterAllocations(Allocation, OrderNo, ItemLine."Line No.", '');
+            Allocation.SetRange(Status, Allocation.Status::Active);
+            Allocation.SetFilter("Allocated Hours", '>0');
+            Allocation.SetFilter("Resource No.", '<>%1&<>%2', '', Tech."Resource No.");
+            if Allocation.FindFirst() then
+                Error(AssignedToOtherErr, ResourceText(Allocation."Resource No."));
+        end;
+        PlanResource(OrderNo, ItemLine."Line No.", Tech."Resource No.", LocalToday(), 1);
+        exit(Tech."Resource No.");
+    end;
+
+    /// <summary>
+    /// Takes the planned assignment off a job that has not been started. A dispatcher removes
+    /// anybody's assignment, a technician only his own.
+    /// </summary>
+    procedure UnassignTechnician(OrderNo: Code[20]; SILineNo: Integer)
+    var
+        Tech: Record "DOPSWHS Service Technician";
+        Header: Record "Service Header";
+        ItemLine: Record "Service Item Line";
+        Allocation: Record "Service Order Allocation";
+        Planned: Record "Service Order Allocation";
+        EntryNos: List of [Integer];
+        EntryNo: Integer;
+    begin
+        AssertAssignmentOn();
+        CurrentTechnician(Tech);
+        GetWritableOrder(Header, OrderNo);
+        GetItemLine(ItemLine, OrderNo, SILineNo);
+        FilterAllocations(Allocation, OrderNo, ItemLine."Line No.", '');
+        Allocation.SetRange(Status, Allocation.Status::Active);
+        Allocation.SetFilter("Allocated Hours", '>0');
+        Allocation.SetFilter("Resource No.", '<>%1', '');
+        if not Tech.Dispatcher then
+            Allocation.SetRange("Resource No.", Tech."Resource No.");
+        if Allocation.FindSet() then
+            repeat
+                if Allocation."Service Started" then
+                    Error(UnassignStartedErr, ResourceText(Allocation."Resource No."));
+                EntryNos.Add(Allocation."Entry No.");
+            until Allocation.Next() = 0;
+        if EntryNos.Count() = 0 then begin
+            if Tech.Dispatcher then
+                Error(NotAssignedErr, OrderNo);
+            Error(NotAssignedToYouErr, OrderNo);
+        end;
+        if ItemLine."Starting Date" <> 0D then
+            Error(UnassignStartedErr, DescriptionOrCode(ItemLine.Description, ItemLine."Service Item No."));
+        Planned.SetHideDialog(true);
+        Planned.LockTable();
+        foreach EntryNo in EntryNos do begin
+            Planned.Get(EntryNo);
+            Planned.Status := Planned.Status::Canceled;
+            Planned.Modify(true);
+            ServiceLog.Add(OrderNo, ItemLine."Line No.", Enum::"DOPSWHS Service Log Type"::Assigned,
+                StrSubstNo(UnassignedLogTxt, ResourceText(Planned."Resource No.")));
+        end;
+    end;
+
+    /// <summary>
+    /// Technicians for a job, those with the skills the equipment asks for first (JSON array).
+    /// Any active technician may ask; the list is only offered while assignment is in use.
+    /// </summary>
+    procedure SuggestTechnicians(OrderNo: Code[20]; SILineNo: Integer): Text
+    var
+        Tech: Record "DOPSWHS Service Technician";
+        ItemLine: Record "Service Item Line";
+        Planning: Codeunit "DOPSWHS Service Planning";
+    begin
+        AssertAssignmentOn();
+        CurrentTechnician(Tech);
+        GetItemLine(ItemLine, OrderNo, SILineNo);
+        exit(Planning.SuggestJson(OrderNo, ItemLine."Line No."));
+    end;
+
+    procedure AssertAssignmentOn()
+    var
+        Setup: Record "DOPSWHS Service Setup";
+    begin
+        if not Setup.Get('') or not Setup."Use Assignment" then
+            Error(AssignmentOffErr);
+    end;
+
+    local procedure PlanResource(OrderNo: Code[20]; SILineNo: Integer; ResourceNo: Code[20]; AllocDate: Date; Hours: Decimal): Integer
+    var
+        Header: Record "Service Header";
+        ItemLine: Record "Service Item Line";
+        Allocation: Record "Service Order Allocation";
+        Other: Record "Service Order Allocation";
+        EntryNos: List of [Integer];
+        EntryNo: Integer;
+    begin
+        GetWritableOrder(Header, OrderNo);
+        GetItemLine(ItemLine, OrderNo, SILineNo);
+        if ResourceNo = '' then
+            Error(ResourceRequiredErr);
+        // The plan of another technician who has not started yet is replaced, not doubled.
+        FilterAllocations(Allocation, OrderNo, ItemLine."Line No.", '');
+        Allocation.SetRange(Status, Allocation.Status::Active);
+        Allocation.SetFilter("Allocated Hours", '>0');
+        Allocation.SetFilter("Resource No.", '<>%1&<>%2', '', ResourceNo);
+        Allocation.SetRange("Service Started", false);
+        if Allocation.FindSet() then
+            repeat
+                EntryNos.Add(Allocation."Entry No.");
+            until Allocation.Next() = 0;
+        Other.SetHideDialog(true);
+        foreach EntryNo in EntryNos do begin
+            Other.Get(EntryNo);
+            Other.Status := Other.Status::Canceled;
+            Other.Modify(true);
+        end;
+        exit(AllocateResource(OrderNo, ItemLine."Line No.", ResourceNo, AllocDate, Hours, true));
     end;
 
     /// <summary>
@@ -151,6 +286,74 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         exit(OrderNo);
     end;
 
+    /// <summary>
+    /// The customer asks for service on the portal. The caller is the portal gateway, not a
+    /// technician; "DOPSWHS Service Portal" has already checked the customer's link. The order is
+    /// an ordinary service order (priority Medium); what the customer wrote, the day he prefers
+    /// and whom to call are kept in the service log and as a comment on the order.
+    /// </summary>
+    procedure CreateServiceOrderFromPortal(CustomerNo: Code[20]; ServiceItemNo: Code[20]; RequestText: Text; PreferredDate: Date; ContactName: Text; PhoneNo: Text): Code[20]
+    var
+        Header: Record "Service Header";
+        OrderNo: Code[20];
+        Details: Text;
+    begin
+        if not ServiceLog.IsServiceEnabled() then
+            Error(ServiceDisabledErr);
+        RequestText := RequestText.Trim();
+        ContactName := ContactName.Trim();
+        PhoneNo := PhoneNo.Trim();
+        if RequestText = '' then
+            Error(DescriptionRequiredErr);
+        if StrLen(RequestText) > 1000 then
+            Error(RequestTooLongErr);
+        if (PreferredDate <> 0D) and (PreferredDate < LocalToday()) then
+            Error(PreferredDateErr);
+
+        OrderNo := InsertServiceOrder(CustomerNo, ServiceItemNo, CopyStr(RequestText, 1, 100), 'Medium', false, '', '');
+        Header.Get(Header."Document Type"::Order, OrderNo);
+        if ContactName <> '' then
+            Header."Contact Name" := CopyStr(ContactName, 1, MaxStrLen(Header."Contact Name"));
+        if PhoneNo <> '' then
+            Header."Phone No." := CopyStr(PhoneNo, 1, MaxStrLen(Header."Phone No."));
+        if (ContactName <> '') or (PhoneNo <> '') then
+            Header.Modify(true);
+
+        Details := RequestText;
+        if PreferredDate <> 0D then
+            Details := JoinText(Details, StrSubstNo(PreferredDateLogTxt, Format(PreferredDate, 0, '<Day,2>.<Month,2>.<Year4>')));
+        if ContactName <> '' then
+            Details := JoinText(Details, StrSubstNo(ContactLogTxt, ContactName));
+        if PhoneNo <> '' then
+            Details := JoinText(Details, StrSubstNo(PhoneLogTxt, PhoneNo));
+        ServiceLog.Add(OrderNo, 10000, Enum::"DOPSWHS Service Log Type"::"Portal Request", Details);
+        // The office reads the same text on the service order itself; the log has it once.
+        ServiceLog.Suppress(true);
+        InsertCommentLines(Header, 10000, StrSubstNo(PortalCommentTxt, Details));
+        ServiceLog.Suppress(false);
+        exit(OrderNo);
+    end;
+
+    local procedure InsertCommentLines(Header: Record "Service Header"; SILineNo: Integer; CommentText: Text)
+    var
+        Comment: Record "Service Comment Line";
+        NextNo: Integer;
+    begin
+        Comment."Table Name" := Comment."Table Name"::"Service Header";
+        Comment."Table Subtype" := "Service Comment Table Subtype".FromInteger(Header."Document Type".AsInteger());
+        Comment."No." := Header."No.";
+        Comment."Table Line No." := SILineNo;
+        Comment.Type := Comment.Type::Fault;
+        while CommentText <> '' do begin
+            NextNo += 10000;
+            Comment."Line No." := NextNo;
+            Comment.Date := LocalToday();
+            Comment.Comment := CopyStr(CommentText, 1, MaxStrLen(Comment.Comment));
+            Comment.Insert(true);
+            CommentText := CopyStr(CommentText, MaxStrLen(Comment.Comment) + 1);
+        end;
+    end;
+
     local procedure InsertServiceOrder(CustomerNo: Code[20]; ServiceItemNo: Code[20]; OrderDescription: Text[100]; PriorityName: Text; AssignToMe: Boolean; SalesOrderNo: Code[20]; AlertId: Text[100]): Code[20]
     var
         Tech: Record "DOPSWHS Service Technician";
@@ -196,6 +399,8 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
             ItemLine.Validate(Description, CopyStr(OrderDescription, 1, MaxStrLen(ItemLine.Description)));
         ItemLine.Validate(Priority, PriorityValue(PriorityName));
         ItemLine.Insert(true);
+        // No response time from a contract or the service item: the SLA hours of the priority apply.
+        ServiceSla.ApplyDefaultResponse(ItemLine);
         ServiceLog.Add(Header."No.", ItemLine."Line No.", Enum::"DOPSWHS Service Log Type"::Created, OrderDescription);
 
         if AssignToMe then begin
@@ -324,18 +529,27 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
     end;
 
     /// <summary>
-    /// Position of the terminal when the technician starts or finishes a job (Kind: 'start' or
-    /// 'finish'). Written to the service log only; does nothing while the setup switch is off.
+    /// Position of the terminal. Kind 'start' and 'finish' are written to the service log (setup
+    /// "Record Location"). Kind 'track' is the periodic position while a job is in progress (setup
+    /// "Track Location While Working"): it only moves the technician's last known position and is
+    /// never logged. Does nothing while the switch for the kind is off.
     /// </summary>
     procedure RecordLocation(OrderNo: Code[20]; SILineNo: Integer; Kind: Text; Latitude: Decimal; Longitude: Decimal; AccuracyMeters: Decimal)
     var
         Setup: Record "DOPSWHS Service Setup";
+        ItemLine: Record "Service Item Line";
         Label: Text;
+        IsTrack: Boolean;
     begin
         AssertCanWork(OrderNo);
         Setup.GetSetup();
-        if not Setup."Record Location" then
-            exit;
+        IsTrack := LowerCase(Kind) = 'track';
+        if IsTrack then begin
+            if not Setup."Track Location While Working" then
+                exit;
+        end else
+            if not (Setup."Record Location" or Setup."Track Location While Working") then
+                exit;
         if (Abs(Latitude) > 90) or (Abs(Longitude) > 180) or ((Latitude = 0) and (Longitude = 0)) then
             Error(LocationErr);
         if AccuracyMeters < 0 then
@@ -345,12 +559,37 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
                 Label := LocationStartTxt;
             'finish':
                 Label := LocationFinishTxt;
+            'track':
+                begin
+                    // Only while he works on the job: a point sent before the start or after the finish is dropped.
+                    GetItemLine(ItemLine, OrderNo, SILineNo);
+                    if (ItemLine."Starting Date" = 0D) or IsFinishedRepairStatus(ItemLine."Repair Status Code") then
+                        exit;
+                end;
             else
                 Error(LocationKindErr, Kind);
         end;
+        if Setup."Track Location While Working" then
+            SetLastPosition(OrderNo, Round(Latitude, 0.000001), Round(Longitude, 0.000001), Round(AccuracyMeters, 1));
+        if IsTrack or not Setup."Record Location" then
+            exit;
         ServiceLog.AddAt(OrderNo, SILineNo, Enum::"DOPSWHS Service Log Type"::Location,
             StrSubstNo(LocationLogTxt, Label, Format(Round(Latitude, 0.000001), 0, 9), Format(Round(Longitude, 0.000001), 0, 9), Format(Round(AccuracyMeters, 1), 0, 9)),
             Round(Latitude, 0.000001), Round(Longitude, 0.000001), Round(AccuracyMeters, 1));
+    end;
+
+    local procedure SetLastPosition(OrderNo: Code[20]; Latitude: Decimal; Longitude: Decimal; AccuracyMeters: Decimal)
+    var
+        Tech: Record "DOPSWHS Service Technician";
+    begin
+        if not Tech.Get(UserId()) then
+            exit;
+        Tech."Last Latitude" := Latitude;
+        Tech."Last Longitude" := Longitude;
+        Tech."Last Accuracy (m)" := AccuracyMeters;
+        Tech."Last Location At" := CurrentDateTime();
+        Tech."Last Location Order No." := OrderNo;
+        Tech.Modify();
     end;
 
     procedure SetRepairStatus(OrderNo: Code[20]; SILineNo: Integer; RepairStatusCode: Code[10])
@@ -919,7 +1158,7 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
     /// BC online runs AL in UTC, while Time fields on service documents are shown
     /// without conversion. Technicians must see the clock time of their own zone.
     /// </summary>
-    local procedure LocalNow(): DateTime
+    procedure LocalNow(): DateTime
     var
         TypeHelper: Codeunit "Type Helper";
     begin
@@ -1044,6 +1283,19 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
     var
         ServiceLog: Codeunit "DOPSWHS Service Log";
         CustomerNotify: Codeunit "DOPSWHS Service Notification";
+        ServiceSla: Codeunit "DOPSWHS Service SLA";
+        AssignmentOffErr: Label 'Teknisyen ataması kapalı. Servis Terminali Kurulumu''nda "Teknisyen Ataması Kullan" seçeneğini açın.';
+        AssignedToOtherErr: Label 'Bu iş %1 için planlanmış. Atamayı servis yöneticisi değiştirebilir.', Comment = '%1 = Teknisyen adı';
+        NotAssignedErr: Label '%1 servis siparişinde kaldırılacak bir atama yok.', Comment = '%1 = Servis siparişi numarası';
+        NotAssignedToYouErr: Label '%1 servis siparişi size atanmamış. Başkasının atamasını servis yöneticisi kaldırabilir.', Comment = '%1 = Servis siparişi numarası';
+        UnassignStartedErr: Label '%1 için işe başlanmış; atama kaldırılamaz.', Comment = '%1 = Teknisyen adı veya ekipman';
+        UnassignedLogTxt: Label 'Atama kaldırıldı: %1', Comment = '%1 = Teknisyen adı';
+        PreferredDateErr: Label 'Tercih edilen tarih geçmişte olamaz.';
+        RequestTooLongErr: Label 'Talep metni en fazla 1000 karakter olabilir.';
+        PreferredDateLogTxt: Label 'Tercih edilen tarih: %1', Comment = '%1 = Tarih';
+        ContactLogTxt: Label 'İlgili: %1', Comment = '%1 = İlgili kişi';
+        PhoneLogTxt: Label 'Tel: %1', Comment = '%1 = Telefon';
+        PortalCommentTxt: Label 'Müşteri portalı talebi: %1', Comment = '%1 = Talep metni ve ayrıntılar';
         ServiceDisabledErr: Label 'Servis terminali bu şirkette etkin değil.';
         AlertTextRequiredErr: Label 'Uyarı metni boş olamaz.';
         AlertItemRequiredErr: Label 'Servis maddesi no veya seri no gönderin.';

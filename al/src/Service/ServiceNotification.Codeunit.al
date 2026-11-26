@@ -21,7 +21,62 @@ codeunit 72107 "DOPSWHS Service Notification"
 
     trigger OnRun()
     begin
-        Send(Rec."Service Order No.", Rec."Entry Type", false);
+        if Rec."Entry Type" = Rec."Entry Type"::"SLA Breached" then
+            SendSlaMail(Rec."Entry Text")
+        else
+            Send(Rec."Service Order No.", Rec."Entry Type", false);
+    end;
+
+    /// <summary>
+    /// Tells the office (setup "SLA Alert E-Mail") which orders missed their response target.
+    /// Lines: one order per line. Like the customer notifications it runs in its own transaction
+    /// after the service log is committed: without an address or an e-mail account nothing is
+    /// sent, and a failed e-mail never fails the SLA watch.
+    /// </summary>
+    procedure NotifySlaBreach(Lines: Text): Boolean
+    var
+        Setup: Record "DOPSWHS Service Setup";
+        TempRequest: Record "DOPSWHS Service Log Entry" temporary;
+        EmailAccount: Codeunit "Email Account";
+    begin
+        if not Setup.ReadPermission() then
+            exit(false);
+        if not Setup.Get('') then
+            exit(false);
+        if Setup."SLA Alert E-Mail".Trim() = '' then
+            exit(false);
+        if not EmailAccount.IsAnyAccountRegistered() then
+            exit(false);
+        TempRequest."Entry Type" := TempRequest."Entry Type"::"SLA Breached";
+        TempRequest."Entry Text" := CopyStr(Lines, 1, MaxStrLen(TempRequest."Entry Text"));
+        Commit();
+        ClearLastError();
+        exit(Codeunit.Run(Codeunit::"DOPSWHS Service Notification", TempRequest));
+    end;
+
+    local procedure SendSlaMail(Lines: Text)
+    var
+        Setup: Record "DOPSWHS Service Setup";
+        EmailMessage: Codeunit "Email Message";
+        Email: Codeunit Email;
+        ToList: List of [Text];
+        Html: TextBuilder;
+        Line: Text;
+        NewLine: Text[1];
+    begin
+        Setup.Get('');
+        SplitAddresses(Setup."SLA Alert E-Mail", ToList);
+        if ToList.Count() = 0 then
+            exit;
+        NewLine[1] := 10;
+        Html.Append('<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1d2433;max-width:640px">');
+        Html.Append('<p>' + Esc(SlaBodyTxt) + '</p><ul style="margin:4px 0;padding-left:20px">');
+        foreach Line in Lines.Split(NewLine) do
+            if Line.Trim() <> '' then
+                Html.Append('<li>' + Esc(Line.Trim()) + '</li>');
+        Html.Append('</ul><p style="color:#5b6476;font-size:12px;margin-top:18px">' + Esc(StrSubstNo(FooterTxt, CompanyProperty.DisplayName())) + '</p></div>');
+        EmailMessage.Create(ToList, StrSubstNo(SlaSubjectTxt, CompanyProperty.DisplayName()), Html.ToText(), true);
+        Email.Enqueue(EmailMessage, Enum::"Email Scenario"::Default);
     end;
 
     /// <summary>Called by the terminal procedures after the step is done. Kind: Started or Posted.</summary>
@@ -449,6 +504,8 @@ codeunit 72107 "DOPSWHS Service Notification"
         SwitchedOffTxt: Label 'Bu bildirim Servis Terminali Kurulumu''nda kapalı.';
         NotFinishedErr: Label '%1 servis siparişinde iş henüz bitirilmedi. Özet yalnız işi bitirilmiş servisler için gönderilir.', Comment = '%1 = Servis siparişi no';
         KindErr: Label 'Geçersiz bildirim türü: %1.', Comment = '%1 = Tür';
+        SlaSubjectTxt: Label 'SLA aşıldı — %1', Comment = '%1 = Şirket adı';
+        SlaBodyTxt: Label 'Aşağıdaki servis siparişlerinde hedef yanıt süresi aşıldı:';
         SendConfirmQst: Label 'Servis özeti %1 adresine gönderilsin mi?', Comment = '%1 = Alıcılar';
         SentMsg: Label 'Servis özeti gönderim kuyruğuna alındı: %1', Comment = '%1 = Alıcılar';
 }

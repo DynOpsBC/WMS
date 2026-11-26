@@ -53,6 +53,64 @@ page 72120 "DOPSWHS Service Board"
                     Summary.SetServiceOrder(CopyStr(OrderNo, 1, 20));
                     Summary.Run();
                 end;
+
+                // Assign dialog: the technicians for the job, those with the needed skills first.
+                trigger RequestSuggestions(OrderNo: Text; ItemLineNo: Integer)
+                var
+                    Json: Text;
+                begin
+                    if TrySuggest(CopyStr(OrderNo, 1, 20), ItemLineNo, Json) then
+                        CurrPage.Board.SetSuggestions(OrderNo, Json)
+                    else
+                        CurrPage.Board.ShowMessage(GetLastErrorText(), true);
+                end;
+
+                trigger AssignTechnician(OrderNo: Text; ItemLineNo: Integer; ResourceNo: Text; AllocationDate: Text; Hours: Text)
+                var
+                    Assign: Codeunit "DOPSWHS Svc Board Assign";
+                    AssignDate: Date;
+                    AssignHours: Decimal;
+                begin
+                    if not Evaluate(AssignDate, AllocationDate, 9) then begin
+                        CurrPage.Board.ShowMessage(InvalidDateErr, true);
+                        exit;
+                    end;
+                    if not Evaluate(AssignHours, Hours, 9) then begin
+                        CurrPage.Board.ShowMessage(InvalidHoursErr, true);
+                        exit;
+                    end;
+                    Assign.SetAssign(CopyStr(OrderNo, 1, 20), ItemLineNo, CopyStr(ResourceNo, 1, 20), AssignDate, AssignHours);
+                    Commit();
+                    if not Assign.Run() then begin
+                        CurrPage.Board.ShowMessage(GetLastErrorText(), true);
+                        exit;
+                    end;
+                    CurrPage.Board.AssignDone(AssignedMsg);
+                    SendData();
+                end;
+
+                trigger UnassignTechnician(OrderNo: Text; ItemLineNo: Integer)
+                var
+                    Assign: Codeunit "DOPSWHS Svc Board Assign";
+                begin
+                    Assign.SetUnassign(CopyStr(OrderNo, 1, 20), ItemLineNo);
+                    Commit();
+                    if not Assign.Run() then begin
+                        CurrPage.Board.ShowMessage(GetLastErrorText(), true);
+                        exit;
+                    end;
+                    CurrPage.Board.AssignDone(UnassignedMsg);
+                    SendData();
+                end;
+
+                trigger OpenMap(Latitude: Text; Longitude: Text)
+                var
+                    Lat: Decimal;
+                    Lon: Decimal;
+                begin
+                    if Evaluate(Lat, Latitude, 9) and Evaluate(Lon, Longitude, 9) then
+                        Hyperlink(StrSubstNo(MapUrlTok, Format(Lat, 0, 9), Format(Lon, 0, 9)));
+                end;
             }
         }
     }
@@ -91,6 +149,8 @@ page 72120 "DOPSWHS Service Board"
             action(Shipments) { ApplicationArea = All; Caption = 'Posted Service Shipments'; Image = PostedShipment; RunObject = page "Posted Service Shipments"; }
             action(ServiceItems) { ApplicationArea = All; Caption = 'Service Items'; Image = ServiceItem; RunObject = page "Service Item List"; }
             action(Technicians) { ApplicationArea = All; Caption = 'Service Technicians'; Image = Resource; RunObject = page "DOPSWHS Service Technicians"; }
+            action(ServiceLocations) { ApplicationArea = All; Caption = 'Service Locations'; Image = Warehouse; RunObject = page "DOPSWHS Service Locations"; ToolTip = 'The sites and lines of the customers where the equipment stands.'; }
+            action(TechnicianLocations) { ApplicationArea = All; Caption = 'Technician Locations'; Image = Map; RunObject = page "DOPSWHS Technician Locations"; ToolTip = 'The last position each technician sent while working on a job.'; }
             action(Setup) { ApplicationArea = All; Caption = 'Service Terminal Setup'; Image = Setup; RunObject = page "DOPSWHS Service Setup"; }
         }
         area(Promoted)
@@ -110,6 +170,8 @@ page 72120 "DOPSWHS Service Board"
                 actionref(Shipments_Promoted; Shipments) { }
                 actionref(ServiceItems_Promoted; ServiceItems) { }
                 actionref(Technicians_Promoted; Technicians) { }
+                actionref(ServiceLocations_Promoted; ServiceLocations) { }
+                actionref(TechnicianLocations_Promoted; TechnicianLocations) { }
                 actionref(Setup_Promoted; Setup) { }
             }
         }
@@ -129,6 +191,16 @@ page 72120 "DOPSWHS Service Board"
         end;
     end;
 
+    [TryFunction]
+    local procedure TrySuggest(OrderNo: Code[20]; ItemLineNo: Integer; var Json: Text)
+    var
+        Mgt: Codeunit "DOPSWHS Service Terminal Mgt";
+    begin
+        if ItemLineNo = 0 then
+            ItemLineNo := Mgt.FirstServiceItemLineNo(OrderNo);
+        Json := Mgt.SuggestTechnicians(OrderNo, ItemLineNo);
+    end;
+
     local procedure SendData()
     var
         BoardData: Codeunit "DOPSWHS Service Board Data";
@@ -138,4 +210,9 @@ page 72120 "DOPSWHS Service Board"
 
     var
         OrderNotFoundErr: Label 'Service order %1 no longer exists.', Comment = '%1 = service order no.';
+        InvalidDateErr: Label 'Enter a valid allocation date.';
+        InvalidHoursErr: Label 'Enter the planned hours as a number, for example 1.5.';
+        AssignedMsg: Label 'Technician assigned.';
+        UnassignedMsg: Label 'Assignment removed.';
+        MapUrlTok: Label 'https://www.google.com/maps?q=%1,%2', Locked = true;
 }

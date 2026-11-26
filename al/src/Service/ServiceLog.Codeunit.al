@@ -179,6 +179,19 @@ codeunit 72105 "DOPSWHS Service Log"
         exit(Setup.Enabled);
     end;
 
+    /// <summary>True while the service location hierarchy (site › line) is switched on; safe for every user.</summary>
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Service Setup", 'R')]
+    procedure UsesServiceLocations(): Boolean
+    var
+        Setup: Record "DOPSWHS Service Setup";
+    begin
+        if not Setup.ReadPermission() then
+            exit(false);
+        if not Setup.Get('') then
+            exit(false);
+        exit(Setup.Enabled and Setup."Use Service Locations");
+    end;
+
     /// <summary>
     /// Technicians of a service order for the standard Service Order pages (active and finished
     /// allocations). Lives here, not in the terminal codeunit, so the pages of users without a

@@ -13,6 +13,10 @@ data class ServiceSetup(
     val laborRoundingHours: Double = 0.25, val defaultWorkTypeCode: String = "",
     val isDispatcher: Boolean = false, val id: String = "", val isTechnician: Boolean = false,
     val myResourceNo: String = "", val recordLocation: Boolean = false,
+    // BC 1.14.0.16+; an older BC sends none of these and every one stays off.
+    val useAssignment: Boolean = false, val useSla: Boolean = false, val slaWarningHours: Double = 0.0,
+    val trackLocation: Boolean = false, val trackIntervalMinutes: Int = 0,
+    val useVanStock: Boolean = false, val myVanLocationCode: String = "", val useServiceLocations: Boolean = false,
 )
 fun parseServiceSetup(json: String): ServiceSetup = runCatching {
     val root = JSONObject(json)
@@ -21,8 +25,14 @@ fun parseServiceSetup(json: String): ServiceSetup = runCatching {
         o.optBoolean("allowTerminalPosting"), o.optBoolean("requireSignature"),
         o.optDouble("laborRoundingHours", 0.25).takeIf { it.isFinite() && it > 0 } ?: 0.25,
         o.optString("defaultWorkTypeCode", ""), o.optBoolean("isDispatcher"), o.optString("id", ""), o.optBoolean("isTechnician"),
-        o.optString("myResourceNo", ""), o.optBoolean("recordLocation"))
+        o.optString("myResourceNo", ""), o.optBoolean("recordLocation"),
+        o.optBoolean("useAssignment"), o.optBoolean("useSla"),
+        o.optDouble("slaWarningHours", 0.0).takeIf { it.isFinite() && it > 0 } ?: 0.0,
+        o.optBoolean("trackLocation"), o.optInt("trackIntervalMinutes", 0).coerceAtLeast(0),
+        o.optBoolean("useVanStock"), serviceText(o, "myVanLocationCode"), o.optBoolean("useServiceLocations"))
 }.getOrDefault(ServiceSetup())
+/** A text field of a BC row; a missing field or JSON null reads as blank (never the word "null"). */
+fun serviceText(o: JSONObject, key: String): String = if (o.isNull(key)) "" else o.optString(key, "").trim()
 /** BC API returns option/enum names with spaces encoded as _x0020_ ("In_x0020_Process"). */
 fun serviceEnumName(value: String): String = value.replace("_x0020_", " ").trim()
 fun serviceStatusLabel(value: String): String = when(serviceEnumName(value)) {
@@ -251,3 +261,139 @@ fun serviceClosingSummary(itemLines: List<JSONObject>, lines: List<JSONObject>, 
     out.append("\nParçalar stoktan düşer, işçilik kaydedilir, iş listeden çıkar. Fatura ofiste kesilir.")
     return out.toString()
 }
+
+// ---- BC 1.14.0.16: assignment, SLA, location hierarchy, van stock, position while working.
+
+/** "Atanan: Ali Usta · 27.11.2026", or "Atanmadı" when nobody is planned on the job. */
+fun serviceAssignmentText(resourceNo: String, resourceName: String, assignedDate: String): String {
+    val who = resourceName.trim().ifBlank { resourceNo.trim() }
+    if (who.isEmpty()) return "Atanmadı"
+    return listOf("Atanan: $who", serviceDateText(assignedDate)).filter { it.isNotBlank() }.joinToString(" · ")
+}
+/** "İşi Üstlen" is offered only on a job nobody is planned on and nobody has started. */
+fun serviceCanTakeJob(useAssignment: Boolean, assignedResourceNo: String, started: Boolean): Boolean =
+    useAssignment && assignedResourceNo.isBlank() && !started
+/** "Benim işlerim": the jobs BC marks as assigned to the technician who is signed in. */
+fun serviceMyJobs(rows: List<JSONObject>, mineOnly: Boolean): List<JSONObject> =
+    if (mineOnly) rows.filter { it.optBoolean("assignedToMe") } else rows
+
+/** BC sends OnTime / AtRisk / Breached; spacing, case and the _x0020_ encoding do not matter. */
+private fun serviceSlaKey(state: String): String = serviceEnumName(state).replace(" ", "").lowercase(java.util.Locale.ROOT)
+/** "3 sa 20 dk", "45 dk", "2 sa", "1 gün 4 sa"; the sign is dropped (the label says late or left). */
+fun serviceDurationText(minutes: Int): String {
+    val total = kotlin.math.abs(minutes.toLong())
+    val days = total / 1440
+    val hours = (total % 1440) / 60
+    val mins = total % 60
+    return when {
+        days > 0 -> if (hours > 0) "$days gün $hours sa" else "$days gün"
+        hours > 0 -> if (mins > 0) "$hours sa $mins dk" else "$hours sa"
+        else -> "$mins dk"
+    }
+}
+/** SLA pill: "Süre: 3 sa 20 dk", "Az kaldı: 45 dk", "Gecikti: 2 sa"; blank when BC sends no SLA state. */
+fun serviceSlaText(state: String, remainingMinutes: Int?): String {
+    val label = when (serviceSlaKey(state)) { "ontime" -> "Süre"; "atrisk" -> "Az kaldı"; "breached" -> "Gecikti"; else -> return "" }
+    return if (remainingMinutes == null) label else "$label: ${serviceDurationText(remainingMinutes)}"
+}
+/** The pill of one order row; a BC row without the minutes shows the label alone. */
+fun serviceSlaText(row: JSONObject): String =
+    serviceSlaText(serviceText(row, "slaState"), if (row.has("slaRemainingMinutes") && !row.isNull("slaRemainingMinutes")) row.optInt("slaRemainingMinutes") else null)
+fun serviceSlaColor(state: String): String = when (serviceSlaKey(state)) { "atrisk" -> "warning"; "breached" -> "danger"; else -> "neutral" }
+/** Late jobs first, then the ones running out of time, then everything else. */
+fun serviceSlaRank(state: String): Int = when (serviceSlaKey(state)) { "breached" -> 0; "atrisk" -> 1; else -> 2 }
+/**
+ * Job list order: urgent work first, then the earliest promised date, then the newest order.
+ * With SLA on, late and at-risk jobs come before that order.
+ */
+fun serviceSortJobs(orders: List<JSONObject>, useSla: Boolean): List<JSONObject> = orders.sortedWith(
+    compareBy<JSONObject>({ if (useSla) serviceSlaRank(it.optString("slaState")) else 0 },
+        { servicePriorityRank(it.optString("priority")) }, { serviceDateSortKey(it.optString("responseDate")) })
+        .thenByDescending { it.optString("no") })
+
+/** "Tesis › Hat" of the equipment; the order's path stands in when the line has none. */
+fun serviceLocationLine(linePath: String, orderPath: String = ""): String = linePath.trim().ifBlank { orderPath.trim() }
+
+/**
+ * An action this BC does not have (older than 1.14.0.16): the feature is hidden without a message.
+ * A refusal by BC's own rules (wrong skill, no stock…) is a 400 with an application error and is shown.
+ */
+fun serviceActionMissing(httpCode: Int, body: String): Boolean {
+    if (httpCode == 404 || httpCode == 405) return true
+    if (httpCode != 400) return false
+    val code = runCatching { JSONObject(body).getJSONObject("error").optString("code") }.getOrDefault("")
+    return code.startsWith("BadRequest", true) && code.contains("NotFound", true)
+}
+
+/** Text carried in an action answer {"value":"<json text>"}; tolerant of a bare or already parsed value. */
+fun serviceActionValue(body: String): String = runCatching {
+    val text = body.trim()
+    if (text.startsWith("[")) return@runCatching text
+    val root = JSONObject(text)
+    if (!root.has("value") || root.isNull("value")) return@runCatching if (root.has("error")) "" else text
+    root.get("value").toString()
+}.getOrDefault("")
+private fun serviceActionRows(body: String): List<JSONObject> = runCatching {
+    val array = org.json.JSONArray(serviceActionValue(body))
+    (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+}.getOrDefault(emptyList())
+private fun serviceNumber(o: JSONObject, key: String): Double = o.optDouble(key, 0.0).takeIf { it.isFinite() } ?: 0.0
+
+data class ServiceVanStockRow(val itemNo: String, val description: String, val quantity: Double, val unit: String)
+/** vanStock(): what is in the technician's van. Malformed answers give an empty list. */
+fun serviceVanStockRows(body: String): List<ServiceVanStockRow> = serviceActionRows(body)
+    .map { ServiceVanStockRow(serviceText(it, "itemNo"), serviceText(it, "description"), serviceNumber(it, "quantity"), serviceText(it, "unit")) }
+    .filter { it.itemNo.isNotBlank() && it.quantity > 0 }
+/** "Araçta: 4 ADET" for the item being added as a part; blank when the van stock is not known or the item is not in it. */
+fun serviceVanQuantityText(stock: List<ServiceVanStockRow>, itemNo: String): String {
+    val key = itemNo.trim()
+    if (key.isEmpty()) return ""
+    val rows = stock.filter { it.itemNo.equals(key, true) }
+    if (rows.isEmpty()) return ""
+    return "Araçta: ${serviceQtyText(rows.sumOf { it.quantity })} ${rows.first().unit}".trim()
+}
+
+data class ServiceVanReplenishment(
+    val documentNo: String, val itemNo: String, val description: String, val quantity: Double,
+    val quantityShipped: Double, val quantityReceived: Double, val unit: String, val status: String,
+)
+/** vanReplenishments(): open transfer lines to the van. Malformed answers give an empty list. */
+fun serviceVanReplenishmentRows(body: String): List<ServiceVanReplenishment> = serviceActionRows(body)
+    .map { ServiceVanReplenishment(serviceText(it, "documentNo"), serviceText(it, "itemNo"), serviceText(it, "description"), serviceNumber(it, "quantity"),
+        serviceNumber(it, "quantityShipped"), serviceNumber(it, "quantityReceived"), serviceText(it, "unit"), serviceEnumName(serviceText(it, "status"))) }
+    .filter { it.documentNo.isNotBlank() && it.itemNo.isNotBlank() }
+fun serviceReplenishmentStatusLabel(status: String): String = when (serviceEnumName(status).lowercase(java.util.Locale.ROOT)) {
+    "requested" -> "İstendi"; "shipped" -> "Yolda"; "received" -> "Teslim alındı"; else -> serviceEnumName(status)
+}
+/** "Teslim Aldım" takes over what the main warehouse has shipped; a line only asked for cannot be received yet. */
+fun serviceCanReceiveReplenishment(status: String): Boolean = serviceEnumName(status).equals("Shipped", true)
+/** BC receives a whole transfer at once, so the lines are shown under their document, in BC's order. */
+fun serviceReplenishmentGroups(rows: List<ServiceVanReplenishment>): List<Pair<String, List<ServiceVanReplenishment>>> =
+    rows.groupBy { it.documentNo }.map { it.key to it.value }
+/** "10 ADET · Yolda"; a partly shipped line also says how much is on its way. */
+fun serviceReplenishmentLineText(row: ServiceVanReplenishment): String {
+    val onTheWay = row.quantityShipped - row.quantityReceived
+    val partial = if (serviceCanReceiveReplenishment(row.status) && onTheWay > 0 && onTheWay < row.quantity) " (${serviceQtyText(onTheWay)} sevk edildi)" else ""
+    return listOf("${serviceQtyText(row.quantity)} ${row.unit}".trim(), serviceReplenishmentStatusLabel(row.status) + partial)
+        .filter { it.isNotBlank() }.joinToString(" · ")
+}
+/** requestVanReplenishment() / receiveVanReplenishment() answer: the transfer order number, blank when unreadable. */
+fun serviceReplenishmentDocumentNo(body: String): String = runCatching {
+    serviceText(JSONObject(serviceActionValue(body)), "documentNo")
+}.getOrDefault("")
+
+/** Minutes between two positions while a job is worked on; 0 = tracking is off. BC's default is 10. */
+fun serviceTrackIntervalMinutes(trackLocation: Boolean, minutes: Int): Int = when {
+    !trackLocation -> 0
+    minutes <= 0 -> 10
+    else -> minutes.coerceAtMost(240)
+}
+/** A position is sent only for the opened equipment that is started and not finished. */
+fun serviceShouldTrack(intervalMinutes: Int, jobOpen: Boolean, started: Boolean, finished: Boolean): Boolean =
+    intervalMinutes > 0 && jobOpen && started && !finished
+/**
+ * How long to wait for the next position. The clock runs from the last point (or from when the job
+ * card was first seen working), so closing and reopening the card neither repeats nor postpones a point.
+ */
+fun serviceTrackWaitMs(intervalMs: Long, lastAtMs: Long, nowMs: Long): Long =
+    if (intervalMs <= 0) Long.MAX_VALUE else if (lastAtMs <= 0 || lastAtMs > nowMs) intervalMs else (lastAtMs + intervalMs - nowMs).coerceIn(0, intervalMs)

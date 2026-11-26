@@ -1,12 +1,17 @@
 /// <summary>
 /// Builds the JSON shown by the Service Management board (control add-in "DOPSWHS Service Board").
-/// Reads the standard service documents only; nothing is written here.
+/// Reads the standard service documents only; nothing is written here. The optional features
+/// (assignment, SLA, service locations, technician positions) are sent only while their switch
+/// in Service Terminal Setup is on; the board hides what it does not get.
 /// </summary>
 codeunit 72102 "DOPSWHS Service Board Data"
 {
     Access = Internal;
 
     var
+        Setup: Record "DOPSWHS Service Setup";
+        Planning: Codeunit "DOPSWHS Service Planning";
+        ServiceSla: Codeunit "DOPSWHS Service SLA";
         ResourceNames: Dictionary of [Code[20], Text];
         RepairStatusTexts: Dictionary of [Code[10], Text];
         MaxOrdersTok: Label '500', Locked = true;
@@ -25,7 +30,10 @@ codeunit 72102 "DOPSWHS Service Board Data"
     begin
         Evaluate(MaxOrders, MaxOrdersTok);
         LocalDate := Mgt.LocalToday();
+        if not Setup.Get('') then
+            Clear(Setup);
         Root.Add('today', Format(LocalDate, 0, 9));
+        Root.Add('features', FeaturesJson());
 
         // Open work first, so a long tail of finished-but-not-invoiced orders can never push
         // waiting or overdue jobs off the board; finished orders fill the remaining room.
@@ -45,7 +53,7 @@ codeunit 72102 "DOPSWHS Service Board Data"
     local procedure AddOrders(var Header: Record "Service Header"; var Orders: JsonArray; LocalDate: Date; MaxOrders: Integer; var Counter: Integer; var Truncated: Boolean)
     begin
         Header.SetLoadFields("Document Type", "No.", "Customer No.", Name, City, Description, "Phone No.", Priority, Status,
-            "Order Date", "Response Date", "Response Time", "DOPSWHS Sales Order No.");
+            "Order Date", "Order Time", "Response Date", "Response Time", "DOPSWHS Sales Order No.");
         Header.Ascending(false);
         if not Header.FindSet() then
             exit;
@@ -97,7 +105,75 @@ codeunit 72102 "DOPSWHS Service Board Data"
         Order.Add('items', ItemLinesJson(Header));
         Order.Add('stage', StageName(Header));
         Order.Add('overdue', (Header."Response Date" <> 0D) and (Header."Response Date" < LocalDate) and (Header.Status <> Header.Status::Finished));
+        AddOptional(Header, Order);
         exit(Order);
+    end;
+
+    local procedure AddOptional(var Header: Record "Service Header"; var Order: JsonObject)
+    var
+        Sla: JsonObject;
+        State: Text;
+        DueAt: DateTime;
+        RemainingMinutes: Integer;
+        Responded: Boolean;
+        AssignedNo: Code[20];
+        AssignedDate: Date;
+        LocationPath: Text;
+    begin
+        if Setup."Use Assignment" then
+            if Planning.PlannedAssignment(Header."No.", AssignedNo, AssignedDate) then begin
+                Order.Add('assignedResourceNo', AssignedNo);
+                Order.Add('assignedName', ResourceName(AssignedNo));
+                Order.Add('assignedDate', DateText(AssignedDate));
+            end;
+        if Setup."Use SLA" then begin
+            ServiceSla.GetState(Header, State, DueAt, RemainingMinutes, Responded);
+            if State <> '' then begin
+                Sla.Add('state', State);
+                Sla.Add('due', ServiceSla.DueLocalText(Header));
+                Sla.Add('remaining', RemainingMinutes);
+                Sla.Add('responded', Responded);
+                Order.Add('sla', Sla);
+            end;
+        end;
+        if Setup."Use Service Locations" then begin
+            LocationPath := Planning.OrderLocationPath(Header."No.");
+            if LocationPath <> '' then
+                Order.Add('locationPath', LocationPath);
+        end;
+    end;
+
+    local procedure FeaturesJson(): JsonObject
+    var
+        Tech: Record "DOPSWHS Service Technician";
+        Mgt: Codeunit "DOPSWHS Service Terminal Mgt";
+        Features: JsonObject;
+    begin
+        Features.Add('assignment', Setup."Use Assignment");
+        Features.Add('skills', Setup."Use Skill Matching");
+        Features.Add('sla', Setup."Use SLA");
+        Features.Add('locations', Setup."Use Service Locations");
+        Features.Add('tracking', Setup."Track Location While Working");
+        // Jobs are assigned by a user marked Dispatcher on the Service Technicians page.
+        Features.Add('canAssign', Setup."Use Assignment" and Mgt.TryCurrentTechnician(Tech) and Tech.Dispatcher);
+        exit(Features);
+    end;
+
+    /// <summary>The order a technician is working on now: his started, not yet finished allocation ('' when none).</summary>
+    procedure JobInProgress(ResourceNo: Code[20]): Code[20]
+    var
+        Allocation: Record "Service Order Allocation";
+    begin
+        if ResourceNo = '' then
+            exit('');
+        Allocation.SetLoadFields("Document No.");
+        Allocation.SetRange("Document Type", Allocation."Document Type"::Order);
+        Allocation.SetRange("Resource No.", ResourceNo);
+        Allocation.SetRange(Status, Allocation.Status::Active);
+        Allocation.SetRange("Service Started", true);
+        if Allocation.FindLast() then
+            exit(Allocation."Document No.");
+        exit('');
     end;
 
     local procedure ItemLinesJson(var Header: Record "Service Header"): JsonArray
@@ -106,7 +182,7 @@ codeunit 72102 "DOPSWHS Service Board Data"
         Items: JsonArray;
         Item: JsonObject;
     begin
-        ItemLine.SetLoadFields("Document Type", "Document No.", "Line No.", "Service Item No.", Description, "Repair Status Code");
+        ItemLine.SetLoadFields("Document Type", "Document No.", "Line No.", "Service Item No.", Description, "Repair Status Code", "Starting Date");
         ItemLine.SetRange("Document Type", Header."Document Type");
         ItemLine.SetRange("Document No.", Header."No.");
         if ItemLine.FindSet() then
@@ -117,6 +193,7 @@ codeunit 72102 "DOPSWHS Service Board Data"
                 Item.Add('description', ItemLine.Description);
                 Item.Add('repairStatus', ItemLine."Repair Status Code");
                 Item.Add('repairStatusText', RepairStatusText(ItemLine."Repair Status Code"));
+                Item.Add('started', ItemLine."Starting Date" <> 0D);
                 Items.Add(Item);
             until ItemLine.Next() = 0;
         exit(Items);
@@ -184,9 +261,35 @@ codeunit 72102 "DOPSWHS Service Board Data"
                             OpenOrders.Add(Allocation."Document No.");
                     until Allocation.Next() = 0;
                 Entry.Add('activeJobs', OpenOrders.Count());
+                if Setup."Use Skill Matching" then
+                    Entry.Add('skills', Planning.SkillsText(Tech."Resource No."));
+                if Setup."Track Location While Working" then
+                    AddPosition(Tech, Entry);
                 Techs.Add(Entry);
             until Tech.Next() = 0;
         exit(Techs);
+    end;
+
+    /// <summary>Who is in the field: the job the technician is on and when and where his terminal was last seen.</summary>
+    local procedure AddPosition(Tech: Record "DOPSWHS Service Technician"; var Entry: JsonObject)
+    var
+        Header: Record "Service Header";
+        JobNo: Code[20];
+    begin
+        JobNo := JobInProgress(Tech."Resource No.");
+        if JobNo <> '' then begin
+            Entry.Add('jobNo', JobNo);
+            Header.SetLoadFields(Name);
+            if Header.Get(Header."Document Type"::Order, JobNo) then
+                Entry.Add('jobCustomer', Header.Name);
+        end;
+        if Tech."Last Location At" = 0DT then
+            exit;
+        Entry.Add('lastSeen', Format(Tech."Last Location At", 0, 9));
+        Entry.Add('lastSeenMinutes', Round((CurrentDateTime() - Tech."Last Location At") / 60000, 1, '<'));
+        Entry.Add('lat', Tech."Last Latitude");
+        Entry.Add('lon', Tech."Last Longitude");
+        Entry.Add('lastOrderNo', Tech."Last Location Order No.");
     end;
 
     local procedure ResourceName(ResourceNo: Code[20]): Text

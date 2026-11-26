@@ -22,4 +22,6 @@ enum 72100 "DOPSWHS Service Log Type"
     value(16; Location) { Caption = 'Location'; }
     value(17; Alert) { Caption = 'Device Alert'; }
     value(18; Notification) { Caption = 'Customer Notification'; }
+    value(19; "SLA Breached") { Caption = 'SLA Breached'; }
+    value(20; "Portal Request") { Caption = 'Customer Portal Request'; }
 }

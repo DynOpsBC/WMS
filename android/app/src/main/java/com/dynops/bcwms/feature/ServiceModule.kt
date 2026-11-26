@@ -32,6 +32,10 @@ import com.dynops.bcwms.scanner.ScanField
 import com.dynops.bcwms.scanner.BarcodeIntentResolver
 import com.dynops.bcwms.ui.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import android.graphics.BitmapFactory
@@ -71,6 +75,14 @@ fun ServiceModule() {
     // Ayıkband (26 Kas 2026): after "İşi Bitir" the terminal walks on to signature and posting,
     // so a finished job is not left half closed.
     var closingFlow by remember { mutableStateOf(false) }
+    // BC 1.14.0.16 switches (assignment, van stock, position while working). Each stays hidden on an
+    // older BC; a switch whose action turns out to be missing is hidden for the rest of the visit.
+    var mineOnly by remember { mutableStateOf(true) }
+    var assignHidden by remember { mutableStateOf(false) }
+    var vanOpen by remember { mutableStateOf(false) }
+    var vanHidden by remember { mutableStateOf(false) }
+    var vanStock by remember { mutableStateOf<List<ServiceVanStockRow>?>(null) }
+    var trackOff by remember { mutableStateOf(false) }
     fun value(key: String) = values[key].orEmpty()
     suspend fun fetch(path: String): List<JSONObject> {
         val r = BcApi.getAllPages(context, path)
@@ -80,13 +92,12 @@ fun ServiceModule() {
     suspend fun reload() {
         val current = order
         if (current == null) {
-            // Jobs are not assigned to a technician: everybody sees every open service order.
+            // Every open service order is loaded; with assignment on, "Benim işlerim" narrows the list on screen.
             // "Kayıt bekleyen" = finished on site and still to be posted (Servisi Kaydet).
             val orders = fetch("serviceOrders?\$filter=" + Uri.encode(if(finished) "status eq 'Finished'" else "status ne 'Finished'"))
                 .filter { !finished || it.optBoolean("awaitingPost", true) }
-            // Urgent work first, then the earliest promised date, then the newest order.
-            rows = orders.sortedWith(compareBy<JSONObject>({ servicePriorityRank(it.optString("priority")) }, { serviceDateSortKey(it.optString("responseDate")) })
-                .thenByDescending { it.optString("no") })
+            // Urgent work first, then the earliest promised date, then the newest order (late SLA jobs before all, when SLA is on).
+            rows = serviceSortJobs(orders, setup.useSla)
         } else {
             detailReady = false
             val r = BcApi.get(context, "serviceOrders(${current.optString("id")})")
@@ -142,11 +153,51 @@ fun ServiceModule() {
     }
     var locationAsked by remember { mutableStateOf(false) }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
-    LaunchedEffect(order?.optString("id"), setup.recordLocation) {
-        if (order != null && setup.recordLocation && !locationAsked && !serviceHasLocationPermission(context)) {
+    LaunchedEffect(order?.optString("id"), setup.recordLocation, setup.trackLocation) {
+        if (order != null && (setup.recordLocation || setup.trackLocation) && !locationAsked && !serviceHasLocationPermission(context)) {
             locationAsked = true
             runCatching { locationPermission.launch(SERVICE_LOCATION_PERMISSIONS) }
         }
+    }
+    // Position while working (BC switch "trackLocation"): one point every N minutes for the opened
+    // equipment while it is started and not finished, and only while this screen is on show. No
+    // background service; a missing fix or a failed request is skipped without a word.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val trackOrderId = order?.optString("id").orEmpty()
+    val trackLine = itemLines.firstOrNull { it.optInt("lineNo") == selectedLine }
+    fun lineHasDate(line: JSONObject?, key: String) = line?.optString(key).let { !it.isNullOrBlank() && it != "0001-01-01" }
+    val trackMinutes = if (trackOff) 0 else serviceTrackIntervalMinutes(setup.trackLocation, setup.trackIntervalMinutes)
+    val tracking = serviceShouldTrack(trackMinutes, trackOrderId.isNotBlank() && trackLine != null,
+        lineHasDate(trackLine, "startingDate"), lineHasDate(trackLine, "finishingDate"))
+    val trackClock = remember { mutableMapOf<String, Long>() }
+    LaunchedEffect(trackOrderId, selectedLine, tracking, trackMinutes) {
+        if (!tracking) return@LaunchedEffect
+        val key = "$trackOrderId|$selectedLine"
+        val line = selectedLine
+        val intervalMs = trackMinutes * 60_000L
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val last = trackClock.getOrPut(key) { System.currentTimeMillis() }
+                delay(serviceTrackWaitMs(intervalMs, last, System.currentTimeMillis()))
+                trackClock[key] = System.currentTimeMillis()
+                runCatching {
+                    val position = serviceCurrentPosition(context) ?: return@runCatching
+                    val r = BcApi.post(context, "serviceOrders($trackOrderId)/Microsoft.NAV.recordLocation", serviceLocationBody(line, "track", position))
+                    // A BC that does not take "track" points is not asked again.
+                    if (!r.ok && (r.httpCode == 400 || r.httpCode == 404 || r.httpCode == 405)) trackOff = true
+                }
+            }
+        }
+    }
+    val vanOn = setup.useVanStock && setup.myVanLocationCode.isNotBlank() && setup.id.isNotBlank() && !vanHidden
+    // "İşi Üstlen": BC decides (skills, switch); its refusal is shown as it is.
+    fun takeJob() = runJob {
+        val r = BcApi.post(context, "serviceOrders(${order!!.optString("id")})/Microsoft.NAV.assignToMe", serviceActionBody("serviceItemLineNo" to selectedLine))
+        if (!r.ok && serviceActionMissing(r.httpCode, r.body)) { assignHidden = true; return@runJob }
+        try {
+            check(r.ok) { BcApi.errorMessage(r.body) }
+            message = "İş size atandı."
+        } finally { refreshAfterAction() }
     }
     fun execute(name: String, vararg fields: Pair<String, Any>) = runJob {
         // The order and line the step belongs to, taken before the request runs.
@@ -251,6 +302,8 @@ fun ServiceModule() {
         checklist = emptyList()
         checklistLoaded = false
         dialog = name
+        // "Araçta: …" hint; read on its own so a slow or failed answer never holds up adding the part.
+        if(name == "Parça Ekle" && vanOn && vanStock == null) scope.launch { serviceLoadVanStock(context, setup.id)?.let { vanStock = it } }
         runJob {
             val names = when(name) {
                 "Beklet" -> listOf("serviceRepairStatuses")
@@ -304,6 +357,15 @@ fun ServiceModule() {
         }
         InfoPill(serviceStatusLabel(value), c.copy(alpha = 0.12f), c)
     }
+    // SLA (BC switch "useSla"): time left to the promised response, or how late the job is.
+    @Composable fun slaPill(row: JSONObject) {
+        val text = if(setup.useSla) serviceSlaText(row) else ""
+        if(text.isBlank()) return
+        val c = when(serviceSlaColor(row.optString("slaState"))) {
+            "danger" -> status.danger; "warning" -> status.warning; else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        InfoPill(text, c.copy(alpha = 0.12f), c)
+    }
     @Composable fun sectionTitle(text: String) {
         Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = 6.dp))
@@ -316,19 +378,41 @@ fun ServiceModule() {
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         StatusText(message)
         if(order == null) {
-            if(setup.isTechnician) Button({ openNewService() }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("+ Yeni Servis", fontWeight = FontWeight.Bold)
+            if(!vanOn) {
+                if(setup.isTechnician) Button({ openNewService() }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text("+ Yeni Servis", fontWeight = FontWeight.Bold)
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if(setup.isTechnician) Button({ openNewService() }, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp)) {
+                    Text("+ Yeni Servis", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton({ message = ""; vanOpen = true }, enabled = !busy, modifier = (if(setup.isTechnician) Modifier else Modifier.weight(1f)).height(52.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Araç Stoğum", maxLines = 1, softWrap = false) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val assignOn = setup.useAssignment
+            // "Benim işlerim" needs a technician to be "me"; an office user keeps the plain list.
+            val myListOn = assignOn && setup.isTechnician
+            val mine = myListOn && mineOnly && !finished
+            if(myListOn) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(mine, { mineOnly = true; if(finished) { rows = emptyList(); finished = false } }, label = { Text("Benim işlerim") }, enabled = !busy)
+                FilterChip(!finished && !mineOnly, { mineOnly = false; if(finished) { rows = emptyList(); finished = false } }, label = { Text("Tüm işler") }, enabled = !busy)
+                FilterChip(finished, { if(!finished) { rows = emptyList(); finished = true } }, label = { Text("Kayıt bekleyen") }, enabled = !busy)
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(!finished, { if(finished) { rows = emptyList(); finished = false } }, label = { Text("Açık işler") }, enabled = !busy)
                 FilterChip(finished, { if(!finished) { rows = emptyList(); finished = true } }, label = { Text("Kayıt bekleyen") }, enabled = !busy)
             }
             OutlinedButton({ runJob { reload() } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { WmsRefreshLabel(busy) }
-            if(rows.isNotEmpty()) Text(
-                "${rows.size} " + if(finished) "kayıt bekleyen iş" else "açık iş",
+            val shownRows = serviceMyJobs(rows, mine)
+            if(shownRows.isNotEmpty()) Text(
+                "${shownRows.size} " + if(finished) "kayıt bekleyen iş" else if(mine) "size atanmış iş" else "açık iş",
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if(rows.isEmpty() && !busy) EmptyState(if(finished) "Kaydedilmeyi bekleyen bitmiş iş yok." else "Açık servis işi yok.")
-            rows.forEach { row ->
+            if(shownRows.isEmpty() && !busy) EmptyState(when {
+                finished -> "Kaydedilmeyi bekleyen bitmiş iş yok."
+                mine && rows.isNotEmpty() -> "Size atanmış açık iş yok. Diğer işler için \"Tüm işler\"e dokunun."
+                mine -> "Size atanmış açık iş yok."
+                else -> "Açık servis işi yok."
+            })
+            shownRows.forEach { row ->
                 val priority = row.optString("priority")
                 Card(onClick = {
                     detailReady = false
@@ -350,14 +434,21 @@ fun ServiceModule() {
                             row.optString("description").takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
+                            // Where the equipment stands at the customer ("Tesis › Hat"), when BC knows it.
+                            serviceLocationLine(serviceText(row, "locationPath")).takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             // City, promised date and who is already on the job, in one quiet line.
                             val facts = listOf(row.optString("city"),
                                 serviceDateText(row.optString("responseDate")).let { if(it.isBlank()) "" else "Yanıt: $it" },
-                                row.optString("technicianNames")).filter { it.isNotBlank() }
+                                row.optString("technicianNames").takeUnless { assignOn && it == serviceText(row, "assignedResourceName") }.orEmpty()).filter { it.isNotBlank() }
                             if(facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if(assignOn) Text(serviceAssignmentText(serviceText(row, "assignedResourceNo"), serviceText(row, "assignedResourceName"), serviceText(row, "assignedDate")),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 statusPill(row.optString("status"))
+                                slaPill(row)
                                 if(row.optString("salesOrderNo").isNotBlank()) InfoPill(row.optString("salesOrderNo"), MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), MaterialTheme.colorScheme.primary)
                             }
                         }
@@ -384,11 +475,17 @@ fun ServiceModule() {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(o.optString("no"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        o.optString("priority").takeIf { it.isNotBlank() }?.let { InfoPill(servicePriorityLabel(it), priorityColor(it).copy(alpha = 0.14f), priorityColor(it)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            slaPill(o)
+                            o.optString("priority").takeIf { it.isNotBlank() }?.let { InfoPill(servicePriorityLabel(it), priorityColor(it).copy(alpha = 0.14f), priorityColor(it)) }
+                        }
                     }
                     Text(o.optString("description").ifBlank { o.optString("name") }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(listOf(o.optString("name").takeIf { o.optString("description").isNotBlank() }.orEmpty(), o.optString("city")).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodyLarge)
+                    // "Tesis › Hat" above the equipment; with several equipments each one shows its own place below.
+                    if(itemLines.size <= 1) serviceLocationLine(itemLines.firstOrNull()?.let { serviceText(it, "locationPath") }.orEmpty(), serviceText(o, "locationPath"))
+                        .takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     // The equipment belongs to the job description when there is only one.
                     if(itemLines.size == 1) itemLines[0].let { line ->
                         val equipment = listOf(line.optString("description").takeIf { it != o.optString("description") }.orEmpty(), line.optString("serviceItemNo"),
@@ -398,9 +495,18 @@ fun ServiceModule() {
                     val facts = listOf(
                         serviceDateText(o.optString("responseDate")).let { if(it.isBlank()) "" else "Yanıt: $it ${serviceTimeText(o.optString("responseTime"))}".trim() },
                         o.optString("salesOrderNo").let { if(it.isBlank()) "" else "Satış siparişi: $it" },
-                        o.optString("technicianNames").let { if(it.isBlank()) "" else "Teknisyen: $it" },
+                        o.optString("technicianNames").let { if(it.isBlank() || (setup.useAssignment && it == serviceText(o, "assignedResourceName"))) "" else "Teknisyen: $it" },
                         o.optString("contactName").let { if(it.isBlank()) "" else "İlgili: $it" }).filter { it.isNotBlank() }
                     facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    // Assignment (BC switch "useAssignment"): who is planned on the job; a free job can be taken.
+                    if(setup.useAssignment) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(serviceAssignmentText(serviceText(o, "assignedResourceNo"), serviceText(o, "assignedResourceName"), serviceText(o, "assignedDate")),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        if(!assignHidden && setup.isTechnician && detailReady && serviceCanTakeJob(true, serviceText(o, "assignedResourceNo"),
+                                itemLines.any { lineHasDate(it, "startingDate") }))
+                            OutlinedButton({ takeJob() }, enabled = ready, modifier = Modifier.height(36.dp), shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)) { Text("İşi Üstlen", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false) }
+                    }
                     val address = serviceAddressText(o.optString("address"), o.optString("address2"), o.optString("postCode"), o.optString("city"))
                     val phone = listOf("phoneNo", "phoneNo2").map { o.optString(it).trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
                     if(address.isNotBlank() || phone.isNotBlank()) {
@@ -421,7 +527,7 @@ fun ServiceModule() {
                         border = androidx.compose.foundation.BorderStroke(if(isSel) 2.dp else 1.dp, if(isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(line.optString("description"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                            Text(listOf(line.optString("serviceItemNo"), line.optString("serialNo").let { if(it.isBlank()) "" else "Seri $it" }).filter { it.isNotBlank() }.joinToString(" · "),
+                            Text(listOf(serviceText(line, "locationPath"), line.optString("serviceItemNo"), line.optString("serialNo").let { if(it.isBlank()) "" else "Seri $it" }).filter { it.isNotBlank() }.joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -597,6 +703,7 @@ fun ServiceModule() {
                 val response = action("postShipment", "consume" to false)
                 message = "Servis sevkiyatı kaydedildi: ${runCatching { JSONObject(response).optString("value", response) }.getOrDefault(response)}"
                 dialog = ""; order = null
+                vanStock = null // posted parts leave the van; the hint is read again next time
             } finally { refreshAfterAction() }
         } }, enabled = !busy) { Text("Kaydet") } }, dismissButton = { TextButton({ dialog = "" }, enabled = !busy) { Text("Vazgeç") } })
     if(dialog == "Müşteri İmzası") SheetScaffold(onDismiss = { if(!busy) { dialog = ""; closingFlow = false } }) {
@@ -607,6 +714,7 @@ fun ServiceModule() {
         if(closingFlow && !setup.requireSignature) TextButton({ closingFlow = false; message = ""; dialog = "Servisi Kaydet" }, enabled = !busy,
             modifier = Modifier.fillMaxWidth()) { Text("Müşteri yok — imzasız devam et") }
     }
+    if(vanOpen && vanOn) ServiceVanStockSheet(setup, onStock = { vanStock = it }, onUnavailable = { vanOpen = false; vanHidden = true }, onDismiss = { vanOpen = false })
     if(dialog == "Yeni Servis") SheetScaffold(onDismiss = { if(!busy) dialog = "" }) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Yeni Servis", style = MaterialTheme.typography.titleLarge)
@@ -688,7 +796,7 @@ fun ServiceModule() {
                             "customerNo" to value("customerNo"), "serviceItemNo" to value("serviceItemNo"),
                             "description" to value("description").trim(), "priority" to value("priority").ifBlank { "Medium" },
                             // Nobody is assigned: the new job shows up in every technician's list.
-                            "assignToMe" to false)
+                            "assignToMe" to setup.useAssignment)
                         // The plain action also works on a BC without the sales order link.
                         val r = if(value("salesOrderNo").isBlank()) BcApi.post(context, "serviceSetups(${setup.id})/Microsoft.NAV.createServiceOrder", serviceActionBody(*fields))
                             else BcApi.post(context, "serviceSetups(${setup.id})/Microsoft.NAV.createServiceOrderForSalesOrder",
@@ -825,6 +933,9 @@ fun ServiceModule() {
                 }
                 "Parça Ekle" -> {
                     ScanField(label = "Madde no / barkod", value = value("itemNo"), onValueChange = { values = values + ("itemNo" to it) }, onScanned = { values = values + ("itemNo" to it) }, enabled = !busy)
+                    if(vanOn) vanStock?.let { serviceVanQuantityText(it, serviceScannedItemNo(value("itemNo"))) }?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     field("quantity", "Miktar")
                 }
                 "Not Ekle" -> {
