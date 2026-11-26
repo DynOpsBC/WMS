@@ -138,6 +138,24 @@ page 72190 "DOPS Svc Seed API"
         exit(Seeder.ShiftOrder(orderNo, hoursBack));
     end;
 
+    /// <summary>Deletes a stray test resolution code from the sandbox.</summary>
+    [ServiceEnabled]
+    procedure deleteResolution(code: Code[10]): Text
+    var
+        Seeder: Codeunit "DOPS Svc Seeder";
+    begin
+        exit(Seeder.DeleteResolution(code));
+    end;
+
+    /// <summary>Renames a sandbox service order (guide screenshots must not show test wording).</summary>
+    [ServiceEnabled]
+    procedure renameOrder(orderNo: Code[20]; description: Text): Text
+    var
+        Seeder: Codeunit "DOPS Svc Seeder";
+    begin
+        exit(Seeder.RenameOrder(orderNo, description));
+    end;
+
     /// <summary>Office side of a van replenishment: posts the shipment of the transfer order.</summary>
     [ServiceEnabled]
     procedure shipVanReplenishment(documentNo: Code[20]): Text
@@ -626,6 +644,27 @@ codeunit 72191 "DOPS Svc Seeder"
                 end;
             until SIL.Next() = 0;
         exit(Format(SH."Response Date", 0, 9) + ' ' + Format(SH."Response Time", 0, 9));
+    end;
+
+    procedure DeleteResolution(Code: Code[10]): Text
+    var
+        Resolution: Record "Resolution Code";
+    begin
+        AssertSandbox();
+        if Resolution.Get(Code) then
+            Resolution.Delete(false);
+        exit('ok');
+    end;
+
+    procedure RenameOrder(OrderNo: Code[20]; NewDescription: Text): Text
+    var
+        Header: Record "Service Header";
+    begin
+        AssertSandbox();
+        Header.Get(Header."Document Type"::Order, OrderNo);
+        Header.Description := CopyStr(NewDescription, 1, MaxStrLen(Header.Description));
+        Header.Modify(false);
+        exit(Header.Description);
     end;
 
     procedure ShipTransfer(DocumentNo: Code[20]): Text
