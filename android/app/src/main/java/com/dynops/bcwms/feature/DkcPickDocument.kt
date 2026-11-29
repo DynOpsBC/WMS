@@ -296,9 +296,11 @@ internal fun DkcPickDocument(no: String, onBack: () -> Unit) {
 
     val gridDefs = remember(entries) {
         listOf(
-            GridColumn("bin", "Raf", true, 128) { pickCell(it, "binCode") },
-            GridColumn("itemNo", "Ürün No.", true, 96) { pickCell(it, "itemNo") },
-            GridColumn("outstanding", "Kalan", true, 70) { pickNum(pickLineCapacity(it)) },
+            GridColumn("bin", "Raf", true, 104) { pickCell(it, "binCode") },
+            // Ürün kodu kesilmesin: "9MM KOVAN KASE(AKS)" "9MM KOVAN" görünüp mamulle karıştırılıyordu.
+            GridColumn("itemNo", "Ürün No.", true, 150) { pickCell(it, "itemNo") },
+            // Miktar birimiyle: aynı ürün farklı raflarda KG ve ADET durabilir.
+            GridColumn("outstanding", "Kalan", true, 104) { "${pickNum(pickLineCapacity(it))} ${pickCell(it, "unitOfMeasureCode")}".trim() },
             GridColumn("entered", "Girilen", true, 70) { l -> pickEnteredQty(l, entries).takeIf { it > 0.0 }?.let(::pickNum).orEmpty() },
             GridColumn("uom", "Birim", true, 58) { pickCell(it, "unitOfMeasureCode") },
             GridColumn("lotNo", "Lot No.", true, 110) { pickCell(it, "lotNo") },

@@ -40,6 +40,9 @@ page 72229 "DOPSWHS Pick Line API"
                 field(lotRequired; LotRequired) { Caption = 'lotRequired'; Editable = false; }
                 field(locationCode; Rec."Location Code") { Caption = 'locationCode'; Editable = false; }
                 field(licensePlateNo; Rec."LP No.") { Caption = 'licensePlateNo'; Editable = false; }
+                // Birim dönüşümü (breakbulk) satırları: terminal bunları göstermez, BC eş satır onaylanınca kendisi işler.
+                field(breakbulkNo; Rec."Breakbulk No.") { Caption = 'breakbulkNo'; Editable = false; }
+                field(originalBreakbulk; Rec."Original Breakbulk") { Caption = 'originalBreakbulk'; Editable = false; }
                 // ELOG: satırın kaynak siparişi — terminal tote önerisi için kullanır.
                 field(sourceType; Rec."Source Type") { Editable = false; }
                 field(sourceSubtype; Rec."Source Subtype") { Editable = false; }

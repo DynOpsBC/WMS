@@ -24,8 +24,17 @@ internal const val PICK_QTY_EPSILON = 0.00001
  */
 internal data class PickEntry(val qty: Double, val handledAtEntry: Double)
 
+/**
+ * Operatörün toplayacağı Take satırları. Birim dönüşümü (breakbulk) satırları
+ * — aynı rafta büyük birimden (ör. KG) küçük birime (ADET) çevirme — gösterilmez:
+ * fiziksel bir toplama değildir ve BC 1.14.2.72'den itibaren asıl satır
+ * onaylanınca sunucu tarafından kendiliğinden işlenir.
+ */
 internal fun pickTakeLines(lines: List<JSONObject>): List<JSONObject> =
-    lines.filter { !BcEnum.decodeOData(it.optString("actionType")).equals("Place", ignoreCase = true) }
+    lines.filter {
+        !BcEnum.decodeOData(it.optString("actionType")).equals("Place", ignoreCase = true) &&
+            it.optInt("breakbulkNo", 0) == 0
+    }
 
 /** Operatörün girdiği ve sunucudaki satırla hâlâ birebir örtüşen miktar; yoksa 0. */
 internal fun pickEnteredQty(line: JSONObject, entries: Map<Int, PickEntry>): Double {
