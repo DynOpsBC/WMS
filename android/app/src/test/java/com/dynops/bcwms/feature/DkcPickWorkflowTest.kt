@@ -124,4 +124,11 @@ class DkcPickWorkflowTest {
         assertTrue(decodePickEntries("abc;10000:x:0;20000:5").isEmpty())
         assertEquals(mapOf(10000 to PickEntry(5.0, 0.0)), decodePickEntries("10000:5.0:0.0;30000:0.0:0.0;bad"))
     }
+
+    @org.junit.Test
+    fun breakbulkConversionLinesAreHidden() {
+        fun l(no: Int, action: String, bb: Int) = org.json.JSONObject().put("lineNo", no).put("actionType", action).put("breakbulkNo", bb)
+        val take = pickTakeLines(listOf(l(10000, "Take", 1), l(20000, "Place", 1), l(30000, "Take", 0), l(40000, "Place", 0)))
+        org.junit.Assert.assertEquals(listOf(30000), take.map { it.optInt("lineNo") })
+    }
 }

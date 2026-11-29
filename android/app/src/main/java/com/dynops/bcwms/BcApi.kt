@@ -863,6 +863,23 @@ object BcApi {
         path: String,
         jsonBody: String?,
         client: OkHttpClient = if (method == "GET" || method == "HEAD") httpClient else mutationClient,
+    ): ApiResult {
+        val result = requestRaw(context, method, path, jsonBody, client)
+        // WMS İşlem Günlüğü: başarılı her yazma işlemi arka planda BC'ye kaydedilir.
+        if (result.ok && method != "GET" && method != "HEAD") {
+            ActivityLog.record(context, method, path, jsonBody) { payload ->
+                requestRaw(context, "POST", ActivityLog.ENTITY, payload, mutationClient)
+            }
+        }
+        return result
+    }
+
+    private suspend fun requestRaw(
+        context: Context,
+        method: String,
+        path: String,
+        jsonBody: String?,
+        client: OkHttpClient,
     ): ApiResult =
         withContext(Dispatchers.IO) {
             try {

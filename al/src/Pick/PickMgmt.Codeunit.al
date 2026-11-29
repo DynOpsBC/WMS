@@ -409,6 +409,12 @@ codeunit 72046 "DOPSWHS Pick Mgmt"
         // çiftindeki Place satırını kesin olarak aynı miktara getir.
         SyncRelatedPlaceLine(PickLine);
 
+        // Birim dönüşümü: stok rafta büyük birimde (ör. KG) duruyorsa BC toplamaya
+        // aynı rafta "KG al / ADET koy" breakbulk satırları ekler. BC bunları
+        // toplamada kendiliğinden işlemez; terminal de göstermez. Bu raftan
+        // alınan asıl satır onaylanınca dönüşüm satırları da işlenir.
+        SyncBreakbulkLines(PickLine);
+
         // Sevkiyat özet alanını açık Take satırlarının tamamına bakarak yalnız
         // tek lot varsa doldur.
         UpdateShipmentLineLotSummary(PickLine);
@@ -417,6 +423,57 @@ codeunit 72046 "DOPSWHS Pick Mgmt"
         // Satır onayı sahadaki EN SIK işlem; "bu satırı kim okuttu" sorusu
         // ancak burada kayıt altına alınırsa cevaplanabiliyor.
         Log('Pick.ConfirmLine', PickLine."No.", EffectiveOperator(PickLine."No.", RequestingUserId));
+    end;
+
+    /// <summary>
+    /// Asıl (dönüşüm olmayan) Take satırı onaylandığında aynı kaynak satırı,
+    /// madde ve raftaki breakbulk (birim dönüşümü) satırlarını eşitler: o
+    /// raftan bu kaynak için miktar girilmiş bir asıl satır varsa dönüşüm
+    /// satırlarının tamamı işlenir, yoksa sıfırlanır. Dönüşüm aynı rafta
+    /// büyük birimi küçük birime çevirir; temel miktar ve stok değişmez.
+    /// </summary>
+    local procedure SyncBreakbulkLines(PickLine: Record "Warehouse Activity Line")
+    var
+        BreakbulkLine: Record "Warehouse Activity Line";
+        RegularTake: Record "Warehouse Activity Line";
+        Needed: Boolean;
+    begin
+        if (PickLine."Breakbulk No." <> 0) or (PickLine."Action Type" <> PickLine."Action Type"::Take) or (PickLine."Bin Code" = '') then
+            exit;
+
+        BreakbulkLine.SetRange("Activity Type", PickLine."Activity Type");
+        BreakbulkLine.SetRange("No.", PickLine."No.");
+        BreakbulkLine.SetRange("Source Type", PickLine."Source Type");
+        BreakbulkLine.SetRange("Source Subtype", PickLine."Source Subtype");
+        BreakbulkLine.SetRange("Source No.", PickLine."Source No.");
+        BreakbulkLine.SetRange("Source Line No.", PickLine."Source Line No.");
+        BreakbulkLine.SetRange("Source Subline No.", PickLine."Source Subline No.");
+        BreakbulkLine.SetRange("Item No.", PickLine."Item No.");
+        BreakbulkLine.SetRange("Variant Code", PickLine."Variant Code");
+        BreakbulkLine.SetRange("Bin Code", PickLine."Bin Code");
+        BreakbulkLine.SetFilter("Breakbulk No.", '<>0');
+        if BreakbulkLine.IsEmpty() then
+            exit;
+
+        RegularTake.CopyFilters(BreakbulkLine);
+        RegularTake.SetRange("Breakbulk No.", 0);
+        RegularTake.SetRange("Action Type", RegularTake."Action Type"::Take);
+        RegularTake.SetFilter("Qty. to Handle", '>0');
+        Needed := not RegularTake.IsEmpty();
+
+        if BreakbulkLine.FindSet(true) then
+            repeat
+                if Needed then begin
+                    if BreakbulkLine."Qty. to Handle" <> BreakbulkLine."Qty. Outstanding" then begin
+                        BreakbulkLine.Validate("Qty. to Handle", BreakbulkLine."Qty. Outstanding");
+                        BreakbulkLine.Modify(true);
+                    end;
+                end else
+                    if BreakbulkLine."Qty. to Handle" <> 0 then begin
+                        BreakbulkLine.Validate("Qty. to Handle", 0);
+                        BreakbulkLine.Modify(true);
+                    end;
+            until BreakbulkLine.Next() = 0;
     end;
 
     /// <summary>

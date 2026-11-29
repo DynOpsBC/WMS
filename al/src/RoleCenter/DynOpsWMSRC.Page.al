@@ -76,6 +76,7 @@ page 72095 "DOPSWHS DynOps WMS RC"
                 action(LPListNav) { Caption = 'LP List'; ApplicationArea = All; RunObject = page "DOPSWHS LP List"; }
                 action(LPTemplateNav) { Caption = 'LP Templates'; ApplicationArea = All; RunObject = page "DOPSWHS LP Template List"; }
                 action(LPMovLedgerNav) { Caption = 'LP Movement Ledger'; ApplicationArea = All; RunObject = page "DOPSWHS LP Movement Ledger"; }
+                action(ActivityLogNav) { Caption = 'WMS İşlem Günlüğü'; ApplicationArea = All; RunObject = page "DOPSWHS Activity Log"; }
             }
             group(SayimNav)
             {
