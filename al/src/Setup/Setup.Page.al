@@ -85,6 +85,11 @@ page 72061 "DOPSWHS Setup"
                     ApplicationArea = All;
                     ToolTip = 'Kapalı (varsayılan): sayım belgeleri stoklara yalnız Business Central''den işlenir (Sayım Belgesi → Post); el terminalindeki "Onayla ve Stoklara İşle" reddedilir. Açık: terminal kullanıcısı da sayımı onaylayıp stoklara işleyebilir.';
                 }
+                field("Output Times Required"; Rec."Output Times Required")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açıksa üretim çıktısı başlangıç saati, bitiş saati ve (rotalı emirde) çalışma süresi girilmeden kaydedilmez; alanlar boş gelir. Çıktı günlüğü, terminal ve ShopFloor dahil bütün kayıt yolları için geçerlidir. Otomatik (geri/ileri) çıktı, iptal kayıtları ve fason operasyon hariçtir.';
+                }
                 field("LP Scan Required"; Rec."LP Scan Required")
                 {
                     ApplicationArea = All;

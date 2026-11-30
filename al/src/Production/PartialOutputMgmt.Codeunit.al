@@ -102,6 +102,34 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
         exit(ResultJson(Request));
     end;
 
+    [CommitBehavior(CommitBehavior::Error)]
+    procedure PrepareOutputWithTimes(var Line: Record "Prod. Order Line"; Quantity: Decimal; PostingDate: Date; BinCode: Code[20]; ExpirationDate: Date; RequestId: Guid; LotNo: Code[50]; StartTime: Text; EndTime: Text; RunMinutes: Decimal): Text
+    var
+        Request: Record "DOPSWHS Prod Output Request";
+        Times: Codeunit "DOPSWHS Output Times";
+        Result: Text;
+        ParsedStart: Time;
+        ParsedEnd: Time;
+    begin
+        Times.ParseEntered(StartTime, EndTime, RunMinutes, ParsedStart, ParsedEnd);
+        Result := PrepareOutputWithLot(Line, Quantity, PostingDate, BinCode, ExpirationDate, RequestId, LotNo);
+        Request.Get(RequestId);
+        if Request.Completed or Request.Cancelled then
+            exit(Result);
+        if Request."Starting Time" <> 0T then begin
+            // Aynı bildirimin tekrarı farklı süreyle gelemez.
+            Request.TestField("Starting Time", ParsedStart);
+            Request.TestField("Ending Time", ParsedEnd);
+            Request.TestField("Run Time (Minutes)", RunMinutes);
+            exit(Result);
+        end;
+        Request."Starting Time" := ParsedStart;
+        Request."Ending Time" := ParsedEnd;
+        Request."Run Time (Minutes)" := RunMinutes;
+        Request.Modify(true);
+        exit(Result);
+    end;
+
     procedure ValidateQuantity(Quantity: Decimal; Remaining: Decimal)
     begin
         if Quantity <= 0 then
@@ -216,6 +244,7 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
         Template: Record "Item Journal Template";
         Batch: Record "Item Journal Batch";
         Routing: Record "Prod. Order Routing Line";
+        Times: Codeunit "DOPSWHS Output Times";
         BatchName: Code[10];
     begin
         Template.LockTable();
@@ -269,6 +298,7 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
         Journal.TestField("Order Line No.", Line."Line No.");
         Journal.TestField("Item No.", Request."Item No.");
         Journal.Validate("Output Quantity", Request.Quantity);
+        Times.ApplyToJournal(Request, Journal);
         // Order validation may replace Document No. with the production order
         // according to Manufacturing Setup. Keep this request's unique receipt
         // reference after all standard validations so replay verification is stable.

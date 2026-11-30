@@ -106,6 +106,7 @@ permissionset 72094 "DOPSWHS-ADMIN"
         page "DOPSWHS LP Movement Ledger" = X,
         page "DOPSWHS Activity Log" = X,
         page "DOPSWHS Activity Log API" = X,
+        codeunit "DOPSWHS Output Times" = X,
         page "DOPSWHS Short Pick Reason List" = X,
         page "DOPSWHS Sync Conflict List" = X,
         page "DOPSWHS Pick Queue" = X,

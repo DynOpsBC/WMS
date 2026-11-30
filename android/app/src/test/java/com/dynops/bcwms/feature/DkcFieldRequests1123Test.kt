@@ -74,4 +74,16 @@ class DkcHareketBinContent1124Test {
         assertEquals("9MM KOVAN KASE(AKS)", d.value)
         assertEquals("DKC26L408-013", d.lotNo)
     }
+
+    @org.junit.Test
+    fun outputTimesAreMandatoryAndNeverFilledIn() {
+        assertTrue(productionTimesError("", "10:00", "30")!!.startsWith("Başlangıç"))
+        assertTrue(productionTimesError("08:00", "", "30")!!.startsWith("Bitiş"))
+        assertTrue(productionTimesError("08:00", "10:00", "")!!.startsWith("Çalışma"))
+        assertTrue(productionTimesError("08:00", "10:00", "0")!!.startsWith("Çalışma"))
+        assertTrue(productionTimesError("08:00", "8.00", "5")!!.contains("aynı"))
+        assertEquals(null, productionTimesError("2200", "06:30", "480"))
+        assertEquals("08:05", productionClock("805".padStart(4, '0')))
+        assertEquals(null, productionClock("24:00"))
+    }
 }

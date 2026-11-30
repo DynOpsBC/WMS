@@ -38,6 +38,7 @@ page 72233 "DOPSWHS Prod Order Line API"
                 field(expirationRequired; ExpirationRequired) { }
                 field(workDate; WorkDate()) { }
                 field(dueDate; Rec."Due Date") { Caption = 'dueDate'; }
+                field(outputTimesRequired; OutputTimesRequired) { Caption = 'outputTimesRequired'; }
             }
         }
     }
@@ -61,6 +62,7 @@ page 72233 "DOPSWHS Prod Order Line API"
         Clear(LotRequired);
         Clear(SerialRequired);
         Clear(ExpirationRequired);
+        OutputTimesRequired := OutputTimes.IsRequired();
         if Item.Get(Rec."Item No.") then
             if (Item."Item Tracking Code" <> '') and Tracking.Get(Item."Item Tracking Code") then begin
                 LotRequired := Tracking."Lot Specific Tracking" or Tracking."Lot Pos. Adjmt. Inb. Tracking";
@@ -85,6 +87,16 @@ page 72233 "DOPSWHS Prod Order Line API"
     begin
         Rec.TestField(Status, Rec.Status::Released);
         exit(Mgmt.PrepareOutputWithLot(Rec, quantity, postingDate, binCode, expirationDate, requestId, lotNo));
+    end;
+
+    /// <summary>Başlangıç/bitiş saati (SS:DD) ve çalışma süresi (dakika) ile çıktı hazırlığı.</summary>
+    [ServiceEnabled]
+    procedure prepareOutputWithTimes(quantity: Decimal; postingDate: Date; binCode: Code[20]; expirationDate: Date; requestId: Guid; lotNo: Code[50]; startTime: Text; endTime: Text; runMinutes: Decimal): Text
+    var
+        Mgmt: Codeunit "DOPSWHS Partial Output Mgmt";
+    begin
+        Rec.TestField(Status, Rec.Status::Released);
+        exit(Mgmt.PrepareOutputWithTimes(Rec, quantity, postingDate, binCode, expirationDate, requestId, lotNo, startTime, endTime, runMinutes));
     end;
 
     /// <summary>
@@ -117,6 +129,8 @@ page 72233 "DOPSWHS Prod Order Line API"
         exit(Pallet.PalletizeOutputBoxes(Rec, templateCode, palletLpNo, boxLpNos));
     end;
     var
+        OutputTimes: Codeunit "DOPSWHS Output Times";
+        OutputTimesRequired: Boolean;
         LotRequired: Boolean;
         SerialRequired: Boolean;
         ExpirationRequired: Boolean;

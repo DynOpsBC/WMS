@@ -381,6 +381,11 @@ table 72000 "DOPSWHS Setup"
             DataClassification = SystemMetadata;
             Editable = false;
         }
+        field(640; "Output Times Required"; Boolean)
+        {
+            Caption = 'Üretim Çıktısında Süre Zorunlu';
+            DataClassification = CustomerContent;
+        }
         field(480; "Allow Edition Change"; Boolean)
         {
             // Escape hatch for the edition guard: an admin ticks this before

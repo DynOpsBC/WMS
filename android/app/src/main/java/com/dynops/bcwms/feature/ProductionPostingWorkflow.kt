@@ -94,8 +94,25 @@ internal fun productionOutputDraftFromJson(text: String): ProductionOutputDraft?
 
 internal fun productionPreparePath(draft: ProductionOutputDraft): String {
     // DKC (23 Kas 2026): parçalı üretimde aynı lot sürer; lot istenmişse BC'nin lotlu eylemi.
-    val action = if (productionRequestedLot(draft).isNotBlank()) "prepareOutputWithLot" else "prepareOutput"
+    val times = runCatching { JSONObject(draft.body).has("startTime") }.getOrDefault(false)
+    val action = if (times) "prepareOutputWithTimes" else if (productionRequestedLot(draft).isNotBlank()) "prepareOutputWithLot" else "prepareOutput"
     return "productionOrderLines(status='Released',prodOrderNo='${draft.orderNo.replace("'", "''")}',lineNo=${draft.lineNo})/Microsoft.NAV.$action"
+}
+
+/** "0830", "8:30" veya "08.30" → "08:30"; geçersizse null. Boş asla doldurulmaz. */
+internal fun productionClock(text: String): String? {
+    val t = text.trim()
+    val m = Regex("""^(\d{1,2})[:.](\d{2})$""").find(t) ?: Regex("""^(\d{2})(\d{2})$""").find(t) ?: return null
+    val (h, min) = m.destructured
+    return if (h.toInt() in 0..23 && min.toInt() in 0..59) "%02d:%02d".format(h.toInt(), min.toInt()) else null
+}
+
+internal fun productionTimesError(start: String, end: String, minutes: String): String? = when {
+    productionClock(start) == null -> "Başlangıç saatini girin (ör. 08:30)."
+    productionClock(end) == null -> "Bitiş saatini girin (ör. 10:15)."
+    productionClock(start) == productionClock(end) -> "Başlangıç ve bitiş saati aynı olamaz."
+    (minutes.toDoubleOrNull() ?: 0.0).let { !it.isFinite() || it <= 0.0 } -> "Çalışma süresini dakika olarak girin."
+    else -> null
 }
 
 internal fun productionRequestedLot(draft: ProductionOutputDraft): String =

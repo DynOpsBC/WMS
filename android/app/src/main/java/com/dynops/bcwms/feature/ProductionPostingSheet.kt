@@ -54,6 +54,11 @@ internal fun ProductionPostingSheet(
     var quantity by remember { mutableStateOf("") }
     var postingDate by remember { mutableStateOf(line.optString("workDate").takeIf { productionIsoDate(it) != null } ?: LocalDate.now().toString()) }
     var expirationDate by remember { mutableStateOf("") }
+    // DKC (30 Kas 2026): saatler ve süre boş gelir, operatör girer; hiçbiri hesaplanıp doldurulmaz.
+    val timesRequired = line.optBoolean("outputTimesRequired")
+    var startTime by remember { mutableStateOf("") }
+    var endTime by remember { mutableStateOf("") }
+    var runMinutes by remember { mutableStateOf("") }
     var bin by remember { mutableStateOf(line.optString("binCode")) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (blocked) "HATA: Önceki bildirim okunamadı. Yeni bildirim oluşturmadan sistem yöneticinize bildirin." else "") }
@@ -128,6 +133,7 @@ internal fun ProductionPostingSheet(
                             if (store.clear()) {
                                 draft = null
                                 quantity = ""
+                                startTime = ""; endTime = ""; runMinutes = ""
                                 onPrint(OutputLot(lot, answer.getDouble("quantityBase"), answer.getString("baseUnitOfMeasure"), answer.getString("postingDate")))
                             }
                         }
@@ -158,6 +164,14 @@ internal fun ProductionPostingSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(postingDate, { postingDate = it }, label = { Text("Kayıt tarihi (YYYY-AA-GG)") }, enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(bin, { bin = it.take(20) }, label = { Text("Çıktı gözü") }, enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
+            if (timesRequired) {
+                OutlinedTextField(startTime, { startTime = it.take(5) }, label = { Text("Başlangıç saati * (SS:DD)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(endTime, { endTime = it.take(5) }, label = { Text("Bitiş saati * (SS:DD)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(runMinutes, { runMinutes = normalizeQtyInput(it) }, label = { Text("Çalışma süresi * (dakika)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
+            }
             if (line.optBoolean("expirationRequired")) {
                 OutlinedTextField(expirationDate, { expirationDate = it }, label = { Text("Son kullanma tarihi (YYYY-AA-GG)") },
                     enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
@@ -165,8 +179,9 @@ internal fun ProductionPostingSheet(
             Button(enabled = !busy && !blocked && !line.optBoolean("serialRequired"), modifier = Modifier.fillMaxWidth(), onClick = {
                 val qty = quantity.toDoubleOrNull()
                 val error = productionReportQuantityError(qty, remaining)
-                    ?: if (qty != null && outputCapByPicked != null && qty > outputCapByPicked + 0.000001)
-                        "Çekilen malzeme en çok ${receiptLabelQtyText(outputCapByPicked, unit)} üretmeye yeter. Önce toplama yapın." else null
+                    ?: (if (qty != null && outputCapByPicked != null && qty > outputCapByPicked + 0.000001)
+                        "Çekilen malzeme en çok ${receiptLabelQtyText(outputCapByPicked, unit)} üretmeye yeter. Önce toplama yapın." else null)
+                    ?: if (timesRequired) productionTimesError(startTime, endTime, runMinutes) else null
                 val date = productionIsoDate(postingDate)
                 val expiry = productionIsoDate(expirationDate, optional = !line.optBoolean("expirationRequired"))
                 if (error != null || date == null || expiry == null) {
@@ -177,6 +192,10 @@ internal fun ProductionPostingSheet(
                 val body = JSONObject().put("quantity", qty).put("postingDate", date).put("expirationDate", expiry)
                     .put("binCode", bin.trim()).put("requestId", id)
                 if (line.optBoolean("lotRequired") && keepLot.isNotBlank()) body.put("lotNo", keepLot)
+                if (timesRequired) {
+                    body.put("startTime", productionClock(startTime)).put("endTime", productionClock(endTime)).put("runMinutes", runMinutes.toDouble())
+                    if (!body.has("lotNo")) body.put("lotNo", "")
+                }
                 if (persist(ProductionOutputDraft(id, line.optString("prodOrderNo"), line.optInt("lineNo"), line.optString("itemNo"), body.toString()))) send("prepare")
             }) { Text("Çıktıyı Onayla", fontWeight = FontWeight.Bold) }
             if (line.optBoolean("lotRequired")) {

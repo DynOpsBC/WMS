@@ -27,6 +27,9 @@ table 72234 "DOPSWHS Prod Output Request"
         field(21; "Created By"; Guid) { DataClassification = EndUserPseudonymousIdentifiers; }
         field(22; "Created At"; DateTime) { DataClassification = SystemMetadata; }
         field(23; "Requested Bin Code"; Code[20]) { }
+        field(24; "Starting Time"; Time) { }
+        field(25; "Ending Time"; Time) { }
+        field(26; "Run Time (Minutes)"; Decimal) { DecimalPlaces = 0 : 5; }
     }
     keys { key(PK; "Request ID") { Clustered = true; } }
     trigger OnDelete()
