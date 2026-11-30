@@ -23,6 +23,16 @@ internal fun splitOutputQuantity(total: Double, count: Int): List<Double> {
     return parts
 }
 
+/** Çıktı ekranında taşıyıcılar: önce Kutu, sonra Kasa, sonra diğerleri (kod sırasıyla). */
+internal fun outputTemplateOrder(templates: List<JSONObject>): List<JSONObject> =
+    templates.sortedWith(compareBy({
+        when (lpKindWord(it.optString("code"), it.optString("description"))) { "Kutu" -> 0; "Kasa" -> 1; else -> 2 }
+    }, { it.optString("code") }))
+
+/** Şablondaki etiket adedi (1–10); tanımlı değilse 1. */
+internal fun templateLabelCopies(template: JSONObject): String =
+    template.optInt("labelCopies", 1).coerceIn(1, LABEL_COPIES_PER_JOB).toString()
+
 internal fun outputLpLineBody(itemNo: String, unit: String, quantity: Double, lotNo: String, sourceBin: String, userId: String): String =
     JSONObject()
         .put("itemNo", itemNo)

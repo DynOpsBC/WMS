@@ -54,11 +54,12 @@ internal fun parseOutputBoxes(body: String): List<OutputBox>? = runCatching {
 internal fun outputBoxQtyText(q: Double): String =
     if (q == Math.floor(q)) q.toLong().toString() else q.toString().replace('.', ',')
 
-/** Şablonun taşıyıcı adı: kod/açıklamada KUTU → "Kutu", KOLİ → "Koli", PALET → "Palet", ÇUVAL → "Çuval"; yoksa "LP". */
+/** Şablonun taşıyıcı adı: kod/açıklamada KUTU → "Kutu", KASA → "Kasa", KOLİ → "Koli", PALET → "Palet", ÇUVAL → "Çuval"; yoksa "LP". */
 internal fun lpKindWord(code: String, description: String): String {
     val t = "$code $description".uppercase(java.util.Locale.ROOT)
     return when {
         "KUTU" in t || "BOX" in t -> "Kutu"
+        "KASA" in t -> "Kasa"
         "KOLİ" in t || "KOLI" in t -> "Koli"
         "ÇUVAL" in t || "CUVAL" in t -> "Çuval"
         "PALET" in t || "PALLET" in t -> "Palet"
@@ -202,8 +203,8 @@ internal fun OutputPalletSheet(
         }
         Spacer(Modifier.height(8.dp))
         if (existingMode) {
-            OutlinedTextField(palletScan, { palletScan = it.take(40) }, label = { Text("Palet LP etiketini okutun") },
-                enabled = !busy && !done, singleLine = true, modifier = Modifier.fillMaxWidth())
+            com.dynops.bcwms.scanner.ScanField("Palet LP etiketini okutun", palletScan, { palletScan = it.take(80) },
+                onScanned = { palletScan = scannedCode(it) }, enabled = !busy && !done, modifier = Modifier.fillMaxWidth())
         } else if (templates.size > 1) {
             Text("Palet şablonu", fontSize = 12.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -234,14 +235,16 @@ internal fun OutputPalletSheet(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PalletPutAwaySheet(onDismiss: () -> Unit) {
+internal fun PalletPutAwaySheet(initialPallet: String = "", initialBin: String = "", onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var palletScan by remember { mutableStateOf("") }
+    var palletScan by remember { mutableStateOf(initialPallet) }
+    val palletFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val binFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var pallet by remember { mutableStateOf("") }
     var boxCount by remember { mutableStateOf(0) }
     var suggestedBin by remember { mutableStateOf("") }
-    var binScan by remember { mutableStateOf("") }
+    var binScan by remember { mutableStateOf(initialBin) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -284,20 +287,24 @@ internal fun PalletPutAwaySheet(onDismiss: () -> Unit) {
         }
     }
 
+    LaunchedEffect(Unit) { if (initialPallet.isNotBlank()) checkPallet() }
+
     SheetScaffold(onDismiss = { if (!busy) onDismiss() }, contentPadding = PaddingValues(20.dp)) {
         Text("Palet Yerleştir", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Text("Paletin üzerindeki tüm kutuların yerleştirmeleri tek seferde kaydedilir.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(palletScan, { palletScan = it.take(40); if (pallet.isNotEmpty() && scannedCode(it) != pallet) pallet = "" },
-            label = { Text("Palet LP etiketini okutun") }, enabled = !busy && !done, singleLine = true,
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { checkPallet() }),
+        // ScanField: cihazın tetiğiyle okutulan barkod yalnız bu alanlara düşer.
+        com.dynops.bcwms.scanner.ScanField("Palet LP etiketini okutun", palletScan,
+            { palletScan = it.take(80); if (pallet.isNotEmpty() && scannedCode(it) != pallet) pallet = "" },
+            onScanned = { palletScan = it.take(80); pallet = ""; checkPallet() },
+            enabled = !busy && !done, focusRequester = palletFocus, autoFocus = initialPallet.isBlank(),
             modifier = Modifier.fillMaxWidth())
         if (pallet.isEmpty()) TextButton(onClick = { checkPallet() }, enabled = !busy && palletScan.isNotBlank()) { Text("Paleti Kontrol Et") }
         if (pallet.isNotEmpty()) {
-            OutlinedTextField(binScan, { binScan = it.take(40) }, label = { Text("Hedef rafı okutun") },
-                enabled = !busy && !done, singleLine = true, modifier = Modifier.fillMaxWidth())
+            com.dynops.bcwms.scanner.ScanField("Hedef rafı okutun", binScan, { binScan = it.take(80) },
+                onScanned = { binScan = scannedCode(it) },
+                enabled = !busy && !done, focusRequester = binFocus, autoFocus = true, modifier = Modifier.fillMaxWidth())
         }
         StatusText(status)
         Spacer(Modifier.height(8.dp))

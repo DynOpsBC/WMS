@@ -122,6 +122,8 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         Hint := UpperCase(Template.Code + ' ' + Template.Description);
         if Hint.Contains('KUTU') or Hint.Contains('BOX') then
             exit('KUTU');
+        if Hint.Contains('KASA') then
+            exit('KASA');
         if Hint.Contains('KOLİ') or Hint.Contains('KOLI') then
             exit('KOLİ');
         if Hint.Contains('ÇUVAL') or Hint.Contains('CUVAL') then

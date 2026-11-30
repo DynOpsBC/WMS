@@ -122,7 +122,9 @@ fun PutAwayModule() {
         }
         if (isDkc) {
             Spacer(Modifier.height(6.dp))
-            OutlinedButton(onClick = { palletOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Palet Yerleştir") }
+            FilledTonalButton(onClick = { palletOpen = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("🧱 Paletle Yerleştir", fontWeight = FontWeight.Bold)
+            }
         }
         Spacer(Modifier.height(8.dp))
         com.dynops.bcwms.ui.DocSearchBar(value = search, onValueChange = { search = it }, onSearch = { load() })
@@ -186,6 +188,7 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
     var guidedPair by remember { mutableStateOf<PutAwayPair?>(null) }
     var scanFilter by remember { mutableStateOf("") }
     var showBulkBin by remember { mutableStateOf(false) }
+    var palletPlacement by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showBatchPlacement by remember { mutableStateOf(false) }
     var showBins by remember { mutableStateOf(false) }
     // BADE'de palet doğrulaması her zaman zorunludur. Servis yoklaması
@@ -643,7 +646,7 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
                     Text(
                         when {
                             !bulkPlacementAllowed -> "📦 Satırdan palet okutun"
-                            hasLpMovements -> "📍 Raf + LP Okut"
+                            hasLpMovements -> (if (com.dynops.bcwms.BuildConfig.FLAVOR == "emu") "📍 Raf + LP / Palet" else "📍 Raf + LP Okut")
                             else -> "📦 Tümünü Bir Bine"
                         },
                     )
@@ -677,11 +680,15 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
             onConfirm = { bin -> showBulkBin = false; bulkAssignBin(bin) },
         )
     }
+    palletPlacement?.let { (pallet, bin) ->
+        PalletPutAwaySheet(initialPallet = pallet, initialBin = bin, onDismiss = { palletPlacement = null; scope.launch { reload() } })
+    }
     if (showBatchPlacement) {
         BatchLpPutAwaySheet(
             locationCode = h?.optString("locationCode") ?: "",
             pairs = groupPutAwayPairs(lines),
             onDismiss = { showBatchPlacement = false },
+            onPallet = if (com.dynops.bcwms.BuildConfig.FLAVOR == "emu") { pallet, bin -> showBatchPlacement = false; palletPlacement = pallet to bin } else null,
             onComplete = { assignments ->
                 showBatchPlacement = false
                 registerBatchAssignments(assignments)
@@ -932,6 +939,8 @@ private fun BatchLpPutAwaySheet(
     locationCode: String,
     pairs: List<PutAwayPair>,
     onDismiss: () -> Unit,
+    /** Okutulan LP, içinde kutu LP'leri olan bir paletse: paletin tamamı tek seferde yerleştirilir. */
+    onPallet: ((pallet: String, bin: String) -> Unit)? = null,
     onComplete: (Map<String, String>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -970,6 +979,28 @@ private fun BatchLpPutAwaySheet(
         val resolved = BarcodeIntentResolver.resolve(raw)
         if (resolved.kind != BarcodeKind.Lp) {
             selectBin(raw)
+            return
+        }
+        if (onPallet != null && lpPairs.none { putAwayLpMatches(it, resolved.value) }) {
+            if (checkingBin) return
+            scope.launch {
+                checkingBin = true
+                status = "${resolved.value} kontrol ediliyor..."
+                // Etikette LP no yerine SSCC okunduysa palet numarasına çevir.
+                val code = resolved.value.trim().replace("'", "''")
+                val header = BcApi.get(context, "licensePlates?\$filter=${if (code.length == 18 && code.all(Char::isDigit)) "sscc" else "no"} eq '$code'&\$select=no&\$top=1")
+                val palletNo = if (header.ok) BcApi.parseValueArray(header.body).firstOrNull()?.optString("no").orEmpty() else ""
+                val kids = if (palletNo.isBlank()) null else
+                    BcApi.getAllPages(context, "licensePlates?\$filter=parentLpNo eq '${palletNo.replace("'", "''")}'&\$select=no")
+                checkingBin = false
+                scan = ""
+                when {
+                    !header.ok || kids?.complete == false -> status = "HATA: ${resolved.value} okunamadı. Bağlantıyı kontrol edip tekrar okutun."
+                    kids == null || kids.rows.isEmpty() -> status = "HATA: ${resolved.value} bu yerleştirme belgesinde yok."
+                    assignments.isNotEmpty() -> status = "HATA: $palletNo bir palet. Önce okuttuğunuz ${assignments.size} LP'yi yerleştirin, sonra paleti okutun."
+                    else -> onPallet(palletNo, currentBin)
+                }
+            }
             return
         }
         if (currentBin.isBlank()) {

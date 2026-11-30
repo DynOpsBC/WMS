@@ -56,4 +56,14 @@ class DkcOutputPallet1124Test {
         org.junit.Assert.assertEquals("Koli", lpKindWord("K1", "Koli 40x60"))
         org.junit.Assert.assertEquals("LP", lpKindWord("STD", "Standart"))
     }
+
+    @Test fun crateTemplateIsOfferedAfterBoxWithItsLabelCopies() {
+        fun t(code: String, copies: Int? = null) = JSONObject().put("code", code).put("description", code).apply { copies?.let { put("labelCopies", it) } }
+        assertEquals(listOf("KUTU", "KASA", "CARTON-M", "PALET"),
+            outputTemplateOrder(listOf(t("CARTON-M"), t("KASA"), t("KUTU"), t("PALET"))).map { it.optString("code") })
+        assertEquals("Kasa", lpKindWord("KASA", "KASA"))
+        assertEquals("3", templateLabelCopies(t("KASA", 3)))
+        assertEquals("1", templateLabelCopies(t("KASA")))
+        assertEquals("1", templateLabelCopies(t("KASA", 0)))
+    }
 }

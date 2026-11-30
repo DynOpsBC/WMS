@@ -273,7 +273,7 @@ private fun PrinterBindingCard(title: String, binding: PrinterBinding, onTest: (
                                 true -> "Çevrimiçi"
                                 false -> "Çevrimdışı"
                                 null -> "Durum bilinmiyor"
-                            } + (if (binding.lastSeen.isNotBlank()) " · $binding.lastSeen" else ""),
+                            } + (if (binding.lastSeen.isNotBlank()) " · ${binding.lastSeen}" else ""),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

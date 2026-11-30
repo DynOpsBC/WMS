@@ -93,6 +93,8 @@ codeunit 72034 "DOPSWHS Upgrade"
             RepairStaleLpAssignments();
             if TryTrimLots() then;
         end;
+        if ModuleInfo.DataVersion() < Version.Create(1, 14, 2, 76) then
+            SeedCrateTemplate();
         AppProfileMgmt.SeedDefaults();          // seed DEFAULT app profile + install-user profile
         AppRoleSeed.Seed();                     // seed system roles + starter filter rules
         SetupWizard.SeedReportSelections();     // repair legacy empty/wrong document print routes
@@ -100,6 +102,32 @@ codeunit 72034 "DOPSWHS Upgrade"
         ScheduleLicenseVerify();                // seed/refresh the hourly /verify job
         PrintCleanup.ScheduleCleanupJob();      // seed daily print payload retention cleanup
         AzurePrintWorker.ScheduleWorkerJob();  // instant tasks use this as durable fallback/status pump
+    end;
+
+    /// <summary>
+    /// DKC 30 Kas 2026: üretim çıktısında "Kasa" seçilebilsin. KASA şablonu KUTU
+    /// şablonunun ayarlarıyla bir kez açılır; var olan KASA'ya dokunulmaz.
+    /// </summary>
+    local procedure SeedCrateTemplate()
+    var
+        Crate: Record "DOPSWHS LP Template";
+        Box: Record "DOPSWHS LP Template";
+        BoxFound: Boolean;
+    begin
+        if Crate.Get('KASA') then
+            exit;
+        BoxFound := Box.Get('KUTU');
+        if not BoxFound then begin
+            Box.SetRange("Container Kind", Box."Container Kind"::Box);
+            BoxFound := Box.FindFirst();
+        end;
+        Crate.Init();
+        if BoxFound then
+            Crate := Box;
+        Crate.Code := 'KASA';
+        Crate.Description := 'KASA';
+        Crate."Container Kind" := Crate."Container Kind"::Other;
+        Crate.Insert(true);
     end;
 
     local procedure MigratePostedShipmentSscc()
