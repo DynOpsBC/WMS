@@ -160,7 +160,7 @@ internal fun ProductionPostingSheet(
             Text("Yeni çıktı yalnız serbest bırakılmış üretim emrine bildirilebilir.")
         } else if (current == null) {
             outputCapByPicked?.let { Text("Çekilen malzeme en çok ${receiptLabelQtyText(it, unit)} üretmeye yeter.", fontWeight = FontWeight.SemiBold) }
-            FlameQuantityField(quantity, { quantity = normalizeQtyInput(it) }, unit, enabled = !busy && !blocked)
+            ReportQuantityField(quantity, { quantity = normalizeQtyInput(it) }, unit, enabled = !busy && !blocked)
             OutlinedTextField(postingDate, { postingDate = it }, label = { Text("Kayıt tarihi (YYYY-AA-GG)") }, enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(bin, { bin = it.take(20) }, label = { Text("Çıktı gözü") }, enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth())
             if (timesRequired) {
