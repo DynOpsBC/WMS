@@ -120,7 +120,7 @@ codeunit 72306 "DOPSWHS Label English"
         if EntryNo > 0 then
             if Entry.Get(EntryNo) and (Entry."Entry Type" = Entry."Entry Type"::Output) and (Entry."Item No." = ItemNo) then
                 exit(LocalText(Entry.SystemCreatedAt));
-        if FindOutput(Entry, ItemNo, LotNo, OrderNo) then
+        if FindOutput(Entry, ItemNo, LotNo, OrderNo, 0DT) then
             exit(LocalText(Entry.SystemCreatedAt));
         exit('');
     end;
@@ -154,7 +154,7 @@ codeunit 72306 "DOPSWHS Label English"
                 if not ((Line."Source Item Ledger Entry No." <> 0) and Entry.Get(Line."Source Item Ledger Entry No.") and
                         (Entry."Entry Type" = Entry."Entry Type"::Output))
                 then
-                    if not FindOutput(Entry, Line."Item No.", Line."Lot No.", '') then
+                    if not FindOutput(Entry, Line."Item No.", Line."Lot No.", '', Line.SystemCreatedAt) then
                         Clear(Entry);
                 if Entry.SystemCreatedAt > Latest then
                     Latest := Entry.SystemCreatedAt;
@@ -162,7 +162,7 @@ codeunit 72306 "DOPSWHS Label English"
         exit(Latest);
     end;
 
-    local procedure FindOutput(var Entry: Record "Item Ledger Entry"; ItemNo: Text; LotNo: Text; OrderNo: Text): Boolean
+    local procedure FindOutput(var Entry: Record "Item Ledger Entry"; ItemNo: Text; LotNo: Text; OrderNo: Text; NotAfter: DateTime): Boolean
     begin
         Entry.Reset();
         Entry.SetCurrentKey("Item No.", "Entry Type");
@@ -173,6 +173,13 @@ codeunit 72306 "DOPSWHS Label English"
             Entry.SetRange("Lot No.", CopyStr(LotNo, 1, 50));
         if OrderNo <> '' then
             Entry.SetRange("Order No.", CopyStr(OrderNo, 1, 20));
+        // Kutuya konan ürün, kutu satırından sonra bildirilmiş bir çıktı olamaz.
+        if NotAfter <> 0DT then begin
+            Entry.SetFilter(SystemCreatedAt, '<=%1', NotAfter);
+            if Entry.FindLast() then
+                exit(true);
+            Entry.SetRange(SystemCreatedAt);
+        end;
         exit(Entry.FindLast());
     end;
 
