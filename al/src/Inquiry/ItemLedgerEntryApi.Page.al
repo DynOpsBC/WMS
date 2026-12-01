@@ -64,6 +64,7 @@ page 72214 "DOPSWHS Item Ledger Entry API"
         LPMgt: Codeunit "DOPSWHS LP Management";
         CreatedLpNos: List of [Code[20]];
     begin
+        printerId := OperatorContext.Take(printerId);
         LPMgt.BuildManyFromItemLedgerEntry(Rec."Entry No.", templateCode, binCode, lpCount, quantityPerLp, CreatedLpNos);
         exit(FinishBulkLpCreation(CreatedLpNos, printLabels, printerId, false));
     end;
@@ -75,6 +76,7 @@ page 72214 "DOPSWHS Item Ledger Entry API"
         CreatedLpNos: List of [Code[20]];
         Replayed: Boolean;
     begin
+        printerId := OperatorContext.Take(printerId);
         LPMgt.BuildManyFromItemLedgerEntryIdempotent(
             Rec."Entry No.", templateCode, binCode, lpCount, quantityPerLp,
             requestId, CreatedLpNos, Replayed);
@@ -95,6 +97,7 @@ page 72214 "DOPSWHS Item Ledger Entry API"
         CreatedLpNos: List of [Code[20]];
         Replayed: Boolean;
     begin
+        printerId := OperatorContext.Take(printerId);
         LPMgt.BuildManyFromItemLedgerEntryPlanIdempotent(
             Rec."Entry No.", templateCode, binCode, lpCount, quantityPerLp, quantityLastLp,
             requestId, CreatedLpNos, Replayed);
@@ -159,6 +162,7 @@ page 72214 "DOPSWHS Item Ledger Entry API"
     end;
 
     var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
         BaseUnitOfMeasure: Code[10];
         AllocatedLPQuantity: Decimal;
         LPAllocatableQuantity: Decimal;

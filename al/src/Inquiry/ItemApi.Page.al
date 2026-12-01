@@ -95,6 +95,7 @@ page 72086 "DOPSWHS Item API"
     end;
 
     var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
         LotTrackingRequired: Boolean;
         SerialTrackingRequired: Boolean;
 
@@ -103,6 +104,7 @@ page 72086 "DOPSWHS Item API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         Dispatcher.PrintItemLabel(Rec, printerId, copies);
     end;
 
@@ -112,6 +114,7 @@ page 72086 "DOPSWHS Item API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(Dispatcher.PrintExcelItemLabels(rowsJson, printerId));
     end;
 
@@ -121,6 +124,7 @@ page 72086 "DOPSWHS Item API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(Dispatcher.PrintReceiptItemLabels(rowsJson, printerId));
     end;
 
@@ -130,6 +134,7 @@ page 72086 "DOPSWHS Item API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(Dispatcher.PrintProductionItemLabels(rowsJson, printerId));
     end;
 
@@ -139,6 +144,7 @@ page 72086 "DOPSWHS Item API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(Dispatcher.PrintStockItemLabels(rowsJson, printerId));
     end;
 
@@ -151,6 +157,7 @@ page 72086 "DOPSWHS Item API"
         Token: JsonToken;
         ItemNo: Code[20];
     begin
+        printerId := OperatorContext.Take(printerId);
         if not ItemNos.ReadFrom(itemNosJson) then
             Error('Ürün listesi okunamadı.');
         if ItemNos.Count() > 100 then

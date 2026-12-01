@@ -109,6 +109,7 @@ page 72092 "DOPSWHS Pick API"
     var
         PickMgmt: Codeunit "DOPSWHS Pick Mgmt";
     begin
+        printerId := OperatorContext.Take(printerId);
         PickMgmt.EnsurePickOperator(Rec);
         exit(PickMgmt.StopShippingLP(Rec, lpNo, printLabel, printerId));
     end;
@@ -237,6 +238,7 @@ page 72092 "DOPSWHS Pick API"
     end;
 
     var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
         SourceNo: Code[20];
         SourceSummary: Text;
         DueDate: Date;

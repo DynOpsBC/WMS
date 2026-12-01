@@ -56,6 +56,7 @@ codeunit 72034 "DOPSWHS Upgrade"
         AzurePrintWorker: Codeunit "DOPSWHS Azure Print Worker";
         Edition: Codeunit "DOPSWHS Edition";
         ModuleInfo: ModuleInfo;
+        LocalAuth: Codeunit "DOPSWHS Local Auth Mgmt";
     begin
         if not Setup.Get('') then begin
             Setup.Init();
@@ -95,6 +96,7 @@ codeunit 72034 "DOPSWHS Upgrade"
         end;
         if ModuleInfo.DataVersion() < Version.Create(1, 14, 2, 76) then
             SeedCrateTemplate();
+        LocalAuth.MigrateSecrets();   // şifre özetleri tablodan alınır, operatör kodu verilir (tekrarlanabilir)
         AppProfileMgmt.SeedDefaults();          // seed DEFAULT app profile + install-user profile
         AppRoleSeed.Seed();                     // seed system roles + starter filter rules
         SetupWizard.SeedReportSelections();     // repair legacy empty/wrong document print routes

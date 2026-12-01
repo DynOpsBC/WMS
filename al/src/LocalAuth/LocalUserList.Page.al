@@ -2,10 +2,15 @@ page 72285 "DOPSWHS Local User List"
 {
     PageType = List;
     SourceTable = "DOPSWHS Local User";
-    Caption = 'Local WMS Users (e-postasız operatörler)';
+    SourceTableView = sorting("Operator Code");
+    Caption = 'WMS Operatörleri';
     ApplicationArea = All;
     UsageCategory = Lists;
     CardPageId = "DOPSWHS Local User Card";
+    Editable = false;
+    InsertAllowed = false;
+    DeleteAllowed = false;
+    AdditionalSearchTerms = 'WMS kullanıcıları, operatör kodu, OP0000, terminal kullanıcıları';
 
     layout
     {
@@ -13,44 +18,32 @@ page 72285 "DOPSWHS Local User List"
         {
             repeater(Group)
             {
-                field("Username"; Rec.Username) { ApplicationArea = All; }
-                field("Display Name"; Rec."Display Name") { ApplicationArea = All; }
-                field("Default Location Code"; Rec."Default Location Code") { ApplicationArea = All; }
-                field("Disabled"; Rec.Disabled) { ApplicationArea = All; }
-                field("Last Login DateTime"; Rec."Last Login DateTime") { ApplicationArea = All; }
-                field("Failed Login Count"; Rec."Failed Login Count") { ApplicationArea = All; }
-                field("Created DateTime"; Rec."Created DateTime") { ApplicationArea = All; Visible = false; }
+                field("Operator Code"; Rec."Operator Code") { ApplicationArea = All; StyleExpr = 'Strong'; ToolTip = 'Etiketlerde ve işlem günlüğünde görünen değişmez kod.'; }
+                field("Display Name"; Rec."Display Name") { ApplicationArea = All; ToolTip = 'Operatörün adı.'; }
+                field("Department"; Rec."Department") { ApplicationArea = All; ToolTip = 'Operatörün bölümü.'; }
+                field("Username"; Rec.Username) { ApplicationArea = All; ToolTip = 'Terminale giriş adı.'; }
+                field("Default Location Code"; Rec."Default Location Code") { ApplicationArea = All; ToolTip = 'Çalıştığı lokasyon.'; }
+                field("Disabled"; Rec.Disabled) { ApplicationArea = All; ToolTip = 'Kapalı kullanıcı terminale giremez.'; }
+                field("Last Login DateTime"; Rec."Last Login DateTime") { ApplicationArea = All; ToolTip = 'Son giriş zamanı.'; }
+                field("Failed Login Count"; Rec."Failed Login Count") { ApplicationArea = All; ToolTip = 'Son başarılı girişten sonraki hatalı denemeler.'; }
             }
         }
     }
 
     actions
     {
-        area(Processing)
+        area(Navigation)
         {
-            action(SeedDemo)
+            action(Log)
             {
-                Caption = 'Seed Demo Operators';
-                Image = SuggestLines;
+                Caption = 'İşlem Günlüğü';
+                Image = Log;
                 ApplicationArea = All;
                 Promoted = true;
                 PromotedCategory = Process;
-                ToolTip = '4 demo yerel kullanıcı oluşturur (wms-op-01, wms-op-02, wms-receiver, wms-shipper) varsayılan şifre "wms1234" ile.';
-
-                trigger OnAction()
-                var
-                    AuthMgt: Codeunit "DOPSWHS Local Auth Mgmt";
-                    Setup: Record "DOPSWHS Setup";
-                    DefaultLoc: Code[10];
-                begin
-                    if Setup.Get('') then DefaultLoc := Setup."Default Location Code";
-                    AuthMgt.Register('wms-op-01',    'Picker Operator 01',   'wms1234', DefaultLoc, '');
-                    AuthMgt.Register('wms-op-02',    'Picker Operator 02',   'wms1234', DefaultLoc, '');
-                    AuthMgt.Register('wms-receiver', 'Receiving Operator',   'wms1234', DefaultLoc, '');
-                    AuthMgt.Register('wms-shipper',  'Shipping Operator',    'wms1234', DefaultLoc, '');
-                    CurrPage.Update();
-                    Message('4 demo yerel kullanıcı oluşturuldu (şifre: wms1234). Roller için "WMS App Roles" sayfasında her birine PICKER/RECEIVER/SHIPPER atayın.');
-                end;
+                ToolTip = 'Seçili operatörün terminalde yaptığı her şeyi gösterir.';
+                RunObject = page "DOPSWHS Activity Log";
+                RunPageLink = "Operator Code" = field("Operator Code");
             }
         }
     }

@@ -68,6 +68,7 @@ page 72093 "DOPSWHS Shipment API"
     var
         ShipmentMgmt: Codeunit "DOPSWHS Shipment Mgmt";
     begin
+        printerId := OperatorContext.Take(printerId);
         ShipmentMgmt.PostShipment(Rec, print, invoice, printerId);
     end;
 
@@ -150,6 +151,7 @@ page 72093 "DOPSWHS Shipment API"
     var
         ShipmentMgmt: Codeunit "DOPSWHS Shipment Mgmt";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(ShipmentMgmt.PrintPackingList(false, Rec."No.", printerId));
     end;
 
@@ -163,6 +165,7 @@ page 72093 "DOPSWHS Shipment API"
     end;
 
     var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
         SourceNo: Code[20];
         ShipTo: Text[100];
         SourceShippingAgentCode: Code[10];

@@ -41,6 +41,11 @@ codeunit 72081 "DOPSWHS Self-Host Print Client"
         Setup: Record "DOPSWHS Setup";
         TempBlob: Codeunit "Temp Blob";
         AzureBridge: Codeunit "DOPSWHS Azure Print Bridge";
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
+        Recorder: Codeunit "DOPSWHS Activity Log Recorder";
+        Zpl: Text;
+        ZplLine: Text;
+        LineFeed: Text[1];
         BufferInStream: InStream;
         HashInStream: InStream;
         BufferOutStream: OutStream;
@@ -48,6 +53,7 @@ codeunit 72081 "DOPSWHS Self-Host Print Client"
         PayloadSha256: Text[64];
         IsAzureDirect: Boolean;
     begin
+        LineFeed[1] := 10;
         if not Printer.Get(PrinterCode) then
             Error('Printer %1 is not registered.', PrinterCode);
         if not Printer.Active then
@@ -70,6 +76,19 @@ codeunit 72081 "DOPSWHS Self-Host Print Client"
 
         TempBlob.CreateOutStream(BufferOutStream);
         CopyStream(BufferOutStream, Payload);
+        if (Format = Format::ZPL) and (OperatorContext.Current() <> '') and TempBlob.HasValue() then begin
+            // Akışın kodlaması çağırana göre değişir; Türkçe bozulmasın diye UTF-8 olarak yeniden açılır.
+            TempBlob.CreateInStream(HashInStream, TextEncoding::UTF8);
+            while not HashInStream.EOS() do begin
+                HashInStream.ReadText(ZplLine);
+                if Zpl <> '' then
+                    Zpl += LineFeed;
+                Zpl += ZplLine;
+            end;
+            Clear(TempBlob);
+            TempBlob.CreateOutStream(BufferOutStream, TextEncoding::UTF8);
+            BufferOutStream.WriteText(OperatorContext.Stamp(Zpl));
+        end;
         if not TempBlob.HasValue() then
             Error('The print payload is empty.');
         Setup.Get('');
@@ -101,6 +120,7 @@ codeunit 72081 "DOPSWHS Self-Host Print Client"
         Queue.ZPL.CreateOutStream(QueueOutStream);
         CopyStream(QueueOutStream, BufferInStream);
         Queue.Insert(true);
+        Recorder.LogPrint(SourceDoc, PrinterCode, Copies, Format(Format), OperatorContext.Current());
         if IsAzureDirect then
             if ScheduleAzureDispatch then
                 AzureBridge.FinalizeAndScheduleAzureJob(Queue)

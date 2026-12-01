@@ -103,6 +103,7 @@ page 72088 "DOPSWHS LP API"
     end;
 
     var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
         Reusable: Boolean;
         ContainerKind: Text;
 
@@ -197,6 +198,7 @@ page 72088 "DOPSWHS LP API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         Dispatcher.PrintLPLabel(Rec, printerId, copies);
     end;
 
@@ -205,6 +207,7 @@ page 72088 "DOPSWHS LP API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         Dispatcher.PrintPalletItemLabels(Rec, printerId, copies);
     end;
 
@@ -213,6 +216,7 @@ page 72088 "DOPSWHS LP API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(Dispatcher.PrintLPDocument(Rec, printerId, copies));
     end;
 
@@ -282,6 +286,7 @@ page 72088 "DOPSWHS LP API"
         LPMgt: Codeunit "DOPSWHS LP Management";
         Telemetry: Codeunit "DOPSWHS Telemetry";
     begin
+        printerId := OperatorContext.Take(printerId);
         // LP completion is the primary warehouse transaction. Printing is
         // best-effort and must not roll the LP back to Open when a printer is
         // missing/offline or the print channel is temporarily unavailable.
@@ -332,6 +337,7 @@ page 72088 "DOPSWHS LP API"
     var
         PackingList: Codeunit "DOPSWHS Packing List Mgt.";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(PackingList.PrintForLp(Rec."No.", printerId));
     end;
 

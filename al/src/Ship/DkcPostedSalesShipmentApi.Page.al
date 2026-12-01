@@ -52,6 +52,7 @@ page 72380 "DOPSWHS DKC Posted Ship API"
         PdfUrl: Text;
         EWaybillPrinter: Codeunit "DOPSWHS DKC EWaybill Printer";
     begin
+        printerId := OperatorContext.Take(printerId);
         SourceRef.GetTable(Rec);
         PdfUrl := ReadTenantField(SourceRef, 78033, 'DYN E-Document PDF URL', 'e-Belge PDF URL');
         if PdfUrl = '' then
@@ -60,6 +61,7 @@ page 72380 "DOPSWHS DKC Posted Ship API"
     end;
 
     var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
         VehiclePlateNo: Text[50];
         TrailerPlateNo: Text[50];
         DriverName: Text[100];

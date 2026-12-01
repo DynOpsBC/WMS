@@ -167,6 +167,8 @@ fun AppRoot() {
         booting = false
     }
 
+    SideEffect { ActivityLog.screenTitle = screen.title }
+
     if (booting) {
         WmsSplashScreen(
             resolveCompanyBrand(BcApi.getCompanyName(context), BuildConfig.FLAVOR),

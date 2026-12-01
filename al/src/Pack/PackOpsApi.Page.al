@@ -54,6 +54,7 @@ page 72335 "DOPSWHS Pack Ops API"
     var
         PackMgmt: Codeunit "DOPSWHS Pack Station Mgmt";
     begin
+        printerId := OperatorContext.Take(printerId);
         exit(PackMgmt.StartPickSession(pickNo, userId, printerId));
     end;
 
@@ -101,4 +102,7 @@ page 72335 "DOPSWHS Pack Ops API"
     begin
         PackMgmt.CancelSession(sessionId);
     end;
+
+    var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
 }

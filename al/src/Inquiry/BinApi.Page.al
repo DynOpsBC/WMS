@@ -36,6 +36,10 @@ page 72087 "DOPSWHS Bin API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         Dispatcher.PrintBinLabel(Rec, printerId, copies);
     end;
+
+    var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
 }

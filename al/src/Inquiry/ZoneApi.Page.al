@@ -40,6 +40,10 @@ page 72327 "DOPSWHS Zone API"
     var
         Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
     begin
+        printerId := OperatorContext.Take(printerId);
         Dispatcher.PrintZoneLabel(Rec, printerId, copies);
     end;
+
+    var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
 }

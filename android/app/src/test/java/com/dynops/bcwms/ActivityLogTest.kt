@@ -43,4 +43,20 @@ class ActivityLogTest {
         assertEquals(ActivityLog.Delivery.WITHOUT_ID, ActivityLog.delivery(400, false, "The property 'clientId' does not exist", true))
         assertEquals(ActivityLog.Delivery.DONE, ActivityLog.delivery(400, false, "Bu günlük satırı zaten kayıtlı.", true))
     }
+
+    @Test fun operatorCodeTravelsWithThePrinterOnly() {
+        assertEquals("""{"printerId":"P1|OP0003"}""", BcApi.withOperatorCode("""{"printerId":"P1"}""", "OP0003"))
+        assertEquals("""{"printerId":"|OP0003"}""", BcApi.withOperatorCode("""{"printerId":""}""", "OP0003"))
+        assertEquals("""{"quantity":1}""", BcApi.withOperatorCode("""{"quantity":1}""", "OP0003"))
+        assertEquals("""{"printerId":"P1"}""", BcApi.withOperatorCode("""{"printerId":"P1"}""", ""))
+    }
+    @Test fun tappedFieldNeverLogsTypedText() {
+        assertEquals("Alan: Şifre", com.dynops.bcwms.ui.semanticsLabel(listOf("Şifre"), emptyList(), true))
+        assertEquals("Kaydet · 1", com.dynops.bcwms.ui.semanticsLabel(listOf("Kaydet · 1"), emptyList(), false))
+        assertEquals("Kamera ile okut", com.dynops.bcwms.ui.semanticsLabel(emptyList(), listOf("Kamera ile okut"), false))
+    }
+    @Test fun actionsReadAsTurkish() {
+        assertEquals("Mal kabul miktarı/lotu girdi", ActivityLog.actionText("receiptLines.update"))
+        assertEquals("Etiket bastı", ActivityLog.actionText("items.printLabel"))
+    }
 }

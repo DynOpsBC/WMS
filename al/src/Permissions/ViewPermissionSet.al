@@ -104,6 +104,7 @@ permissionset 72096 "DOPSWHS-VIEW"
         page "DOPSWHS LP Movement Ledger" = X,
         page "DOPSWHS Activity Log" = X,
         page "DOPSWHS Activity Log API" = X,
+        page "DOPSWHS Activity Log Batch API" = X,
         codeunit "DOPSWHS Output Times" = X,
         page "DOPSWHS Short Pick Reason List" = X,
         page "DOPSWHS Sync Conflict List" = X,

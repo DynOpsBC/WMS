@@ -102,6 +102,7 @@ page 72090 "DOPSWHS Receipt API"
         LegacyWI: Codeunit "DOPSWHS Legacy WI Publisher";
         DocNo: Code[20];
     begin
+        printerId := OperatorContext.Take(printerId);
         DocNo := Rec."No.";
         LegacyWI.FireGetReceiptDocument(DocNo);
         ReceiptMgmt.StopLP(Rec, lpNo, printLabel, printerId);
@@ -120,6 +121,7 @@ page 72090 "DOPSWHS Receipt API"
         LegacyWI: Codeunit "DOPSWHS Legacy WI Publisher";
         DocNo: Code[20];
     begin
+        printerId := OperatorContext.Take(printerId);
         DocNo := Rec."No.";
         LegacyWI.FireGetReceiptDocument(DocNo);
         exit(ReceiptMgmt.CreateBulkLPDistribution(
@@ -145,6 +147,7 @@ page 72090 "DOPSWHS Receipt API"
         LegacyWI: Codeunit "DOPSWHS Legacy WI Publisher";
         DocNo: Code[20];
     begin
+        printerId := OperatorContext.Take(printerId);
         DocNo := Rec."No.";
         LegacyWI.FireGetReceiptDocument(DocNo);
         ReceiptMgmt.PostReceipt(Rec, print, invoice, '', printerId);
@@ -157,6 +160,8 @@ page 72090 "DOPSWHS Receipt API"
         LegacyWI: Codeunit "DOPSWHS Legacy WI Publisher";
         DocNo: Code[20];
     begin
+        printerId := OperatorContext.Take(printerId);
+        lpPrinterId := OperatorContext.Take(lpPrinterId);
         DocNo := Rec."No.";
         LegacyWI.FireGetReceiptDocument(DocNo);
         ReceiptMgmt.PostReceiptAndCloseLP(Rec, print, invoice, '', printerId, true, lpPrinterId);
@@ -184,6 +189,7 @@ page 72090 "DOPSWHS Receipt API"
     end;
 
     var
+        OperatorContext: Codeunit "DOPSWHS Operator Context";
         SourceNo: Code[20];
         SourceType: Text[30];
         VendorSourceName: Text[100];

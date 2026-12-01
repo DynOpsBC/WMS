@@ -864,14 +864,37 @@ object BcApi {
         jsonBody: String?,
         client: OkHttpClient = if (method == "GET" || method == "HEAD") httpClient else mutationClient,
     ): ApiResult {
-        val result = requestRaw(context, method, path, jsonBody, client)
-        // WMS İşlem Günlüğü: başarılı her yazma işlemi arka planda BC'ye kaydedilir.
-        if (result.ok && method != "GET" && method != "HEAD") {
-            ActivityLog.record(context, method, path, jsonBody) { payload ->
-                requestRaw(context, "POST", ActivityLog.ENTITY, payload, mutationClient)
-            }
+        val result = requestRaw(context, method, path, withOperatorCode(jsonBody, getOperatorCode(context)), client)
+        // WMS İşlem Günlüğü: her yazma işlemi (hata alan dahil) arka planda BC'ye kaydedilir.
+        if (method != "GET" && method != "HEAD") {
+            ActivityLog.record(context, method, path, jsonBody, result) { logPath, payload -> postActivityLog(context, logPath, payload) }
         }
         return result
+    }
+
+    internal suspend fun postActivityLog(context: Context, path: String, payload: String): ApiResult =
+        requestRaw(context, "POST", path, payload, mutationClient)
+
+    /** Operatörün BC'deki kodu (OP0003). Yalnız kodu destekleyen BC girişte döndürür; eski BC'de boş kalır. */
+    fun getOperatorCode(context: Context): String = runCatching {
+        if (getLocalUser(context).isBlank()) "" else JSONObject(getLocalProfileJson(context)).optString("operatorCode")
+    }.getOrDefault("").takeIf { OPERATOR_CODE.matches(it) }.orEmpty()
+
+    private val OPERATOR_CODE = Regex("OP[0-9]{4}")
+
+    /** Yazdırma isteklerinde yazıcı kodunun sonuna operatör kodu eklenir; BC etiketin köşesine basar. */
+    internal fun withOperatorCode(body: String?, code: String): String? {
+        if (body.isNullOrBlank() || code.isBlank() || !body.contains("rinterId\"")) return body
+        return runCatching {
+            val json = JSONObject(body)
+            var changed = false
+            for (key in listOf("printerId", "lpPrinterId")) {
+                val value = json.opt(key) as? String ?: continue
+                if ('|' in value) continue
+                json.put(key, "$value|$code"); changed = true
+            }
+            if (changed) json.toString() else body
+        }.getOrDefault(body)
     }
 
     private suspend fun requestRaw(

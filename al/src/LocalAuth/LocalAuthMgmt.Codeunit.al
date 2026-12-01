@@ -4,15 +4,18 @@ codeunit 72285 "DOPSWHS Local Auth Mgmt"
     // Şifre saklama: salt + password SHA-256 hex. Salt her kayıt için unique (GUID).
     // Verify: timing-attack korunması için her zaman hash hesaplar (kayıt bulunmasa bile).
     Access = Public;
+    Permissions = tabledata "DOPSWHS Local User" = rim;
 
     /// <summary>Yeni bir yerel kullanıcı oluşturur ya da mevcut olanı günceller (idempotent).
     /// Şifre düz metinde verilir, salt + hash hesaplanır.</summary>
-    procedure Register(Username: Code[20]; DisplayName: Text[100]; PlainPassword: Text; DefaultLocation: Code[10]; DefaultBin: Code[20])
+    [NonDebuggable]
+    procedure Register(Username: Code[20]; DisplayName: Text[100]; PlainPassword: Text; DefaultLocation: Code[10]; DefaultBin: Code[20]; ManagementKey: Text)
     var
         LocalUser: Record "DOPSWHS Local User";
         Salt: Text;
         Hash: Text;
     begin
+        CheckManagementKey(ManagementKey);
         if Username = '' then
             Error('Kullanıcı adı boş olamaz.');
         if StrLen(PlainPassword) < 4 then
@@ -22,8 +25,6 @@ codeunit 72285 "DOPSWHS Local Auth Mgmt"
 
         if LocalUser.Get(Username) then begin
             LocalUser."Display Name" := DisplayName;
-            LocalUser."Password Hash" := CopyStr(Hash, 1, MaxStrLen(LocalUser."Password Hash"));
-            LocalUser."Password Salt" := CopyStr(Salt, 1, MaxStrLen(LocalUser."Password Salt"));
             if DefaultLocation <> '' then
                 LocalUser."Default Location Code" := DefaultLocation;
             if DefaultBin <> '' then
@@ -34,12 +35,11 @@ codeunit 72285 "DOPSWHS Local Auth Mgmt"
             LocalUser.Init();
             LocalUser.Username := Username;
             LocalUser."Display Name" := DisplayName;
-            LocalUser."Password Hash" := CopyStr(Hash, 1, MaxStrLen(LocalUser."Password Hash"));
-            LocalUser."Password Salt" := CopyStr(Salt, 1, MaxStrLen(LocalUser."Password Salt"));
             LocalUser."Default Location Code" := DefaultLocation;
             LocalUser."Default Bin Code" := DefaultBin;
             LocalUser.Insert(true);
         end;
+        SaveSecret(Username, Salt, Hash);
 
         Session.LogMessage('AdvWMS.LocalAuth.UserRegistered',
             StrSubstNo('Local WMS user %1 registered/updated by %2.', Username, UserId()),
@@ -48,36 +48,42 @@ codeunit 72285 "DOPSWHS Local Auth Mgmt"
     end;
 
     /// <summary>Sadece şifre günceller. Display name / location değişmez.</summary>
-    procedure UpdatePassword(Username: Code[20]; NewPlainPassword: Text)
+    [NonDebuggable]
+    procedure UpdatePassword(Username: Code[20]; NewPlainPassword: Text; ManagementKey: Text)
     var
         LocalUser: Record "DOPSWHS Local User";
         Salt: Text;
         Hash: Text;
     begin
+        CheckManagementKey(ManagementKey);
         if not LocalUser.Get(Username) then
             Error('Kullanıcı bulunamadı: %1', Username);
         if StrLen(NewPlainPassword) < 4 then
             Error('Şifre en az 4 karakter olmalı.');
         Salt := GenerateSalt();
         Hash := ComputeHash(Salt, NewPlainPassword);
-        LocalUser."Password Hash" := CopyStr(Hash, 1, MaxStrLen(LocalUser."Password Hash"));
-        LocalUser."Password Salt" := CopyStr(Salt, 1, MaxStrLen(LocalUser."Password Salt"));
+        SaveSecret(Username, Salt, Hash);
         LocalUser."Failed Login Count" := 0;
         LocalUser.Modify(true);
     end;
 
     /// <summary>Username + Password kombinasyonunu doğrular. Geçersiz/disabled kullanıcıda da
     /// dummy bir hash hesabı yaparak timing-attack'i önler.</summary>
+    [NonDebuggable]
     procedure Verify(Username: Code[20]; PlainPassword: Text): Boolean
     var
         LocalUser: Record "DOPSWHS Local User";
         DummySalt: Text;
+        StoredSalt: Text;
+        StoredHash: Text;
         Found: Boolean;
         Match: Boolean;
     begin
         Found := LocalUser.Get(Username) and not LocalUser.Disabled;
         if Found then
-            Match := ComputeHash(LocalUser."Password Salt", PlainPassword) = LocalUser."Password Hash"
+            Found := LoadSecret(Username, StoredSalt, StoredHash);
+        if Found then
+            Match := ComputeHash(StoredSalt, PlainPassword) = StoredHash
         else begin
             DummySalt := 'dummy-salt-to-defeat-timing-attacks';
             ComputeHash(DummySalt, PlainPassword); // discard
@@ -123,6 +129,7 @@ codeunit 72285 "DOPSWHS Local Auth Mgmt"
         Json.Append('{');
         Json.Append(StrSubstNo('"userId":"%1",', EscapeJson(LocalUser.Username)));
         Json.Append(StrSubstNo('"displayName":"%1",', EscapeJson(LocalUser."Display Name")));
+        Json.Append(StrSubstNo('"operatorCode":"%1",', LocalUser."Operator Code"));
         Json.Append('"authMode":"local",');
         Json.Append(StrSubstNo('"defaultLocationCode":"%1",', EscapeJson(EffectiveLoc)));
         Json.Append(StrSubstNo('"defaultBinCode":"%1",', EscapeJson(LocalUser."Default Bin Code")));
@@ -134,6 +141,60 @@ codeunit 72285 "DOPSWHS Local Auth Mgmt"
         FilterMgmt.AppendEffectiveFiltersJson(Json, CopyStr(LocalUser.Username, 1, 50));
         Json.Append('}');
         exit(Json.ToText());
+    end;
+
+    /// <summary>
+    /// Eski sürümde tabloda duran özetler uygulamaya özel saklama alanına taşınır ve
+    /// tablodan silinir; kodu olmayan kullanıcılara operatör kodu verilir.
+    /// </summary>
+    [NonDebuggable]
+    internal procedure MigrateSecrets()
+    var
+        LocalUser: Record "DOPSWHS Local User";
+        Update: Record "DOPSWHS Local User";
+    begin
+        LocalUser.SetCurrentKey("Created DateTime");
+        if LocalUser.FindSet() then
+            repeat
+                Update.Get(LocalUser.Username);
+                if Update."Password Hash" <> '' then begin
+                    SaveSecret(Update.Username, Update."Password Salt", Update."Password Hash");
+                    Update."Password Hash" := '';
+                    Update."Password Salt" := '';
+                end;
+                if Update."Operator Code" = '' then
+                    Update."Operator Code" := Update.NextOperatorCode();
+                Update.Modify(true);
+            until LocalUser.Next() = 0;
+    end;
+
+    /// <summary>
+    /// Kullanıcı açma ve şifre değiştirme yalnız yönetim anahtarını bilene açıktır.
+    /// Kaynakta anahtarın kendisi değil tek yönlü özeti durur; BC izni (SUPER dahil) yetmez.
+    /// </summary>
+    [NonDebuggable]
+    local procedure CheckManagementKey(ManagementKey: Text)
+    begin
+        if (ManagementKey = '') or (ComputeHash('e47b965bdb38e0cdbcb031e32b264c56', ManagementKey) <> '0ae75329a92820c7efb4f05099d2f3c5a7358e8f119e6952387273f6415dd802') then
+            Error('Terminal kullanıcısı açma ve şifre değiştirme yetkiniz yok.');
+    end;
+
+    [NonDebuggable]
+    local procedure SaveSecret(Username: Code[20]; Salt: Text; Hash: Text)
+    begin
+        IsolatedStorage.Set('WMSPWD-' + Username, Salt + '|' + Hash, DataScope::Company);
+    end;
+
+    [NonDebuggable]
+    local procedure LoadSecret(Username: Code[20]; var Salt: Text; var Hash: Text): Boolean
+    var
+        Stored: Text;
+    begin
+        if not IsolatedStorage.Get('WMSPWD-' + Username, DataScope::Company, Stored) then
+            exit(false);
+        Salt := Stored.Split('|').Get(1);
+        Hash := Stored.Split('|').Get(2);
+        exit(true);
     end;
 
     // --- private helpers ---

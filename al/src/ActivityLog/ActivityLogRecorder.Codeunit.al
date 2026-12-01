@@ -34,6 +34,7 @@ codeunit 72304 "DOPSWHS Activity Log Recorder"
         Log."Unit of Measure" := Rec."Unit of Measure Code";
         Log."LP No." := Rec."DOPSWHS LP No.";
         Log.Details := CopyStr(StrSubstNo('Kaynak belge=%1, lokasyon=%2, referans=%3', Rec."Source No.", Rec."Location Code", Rec."Reference No."), 1, MaxStrLen(Log.Details));
+        Log."BC Location Code" := Rec."Location Code";
         InsertLog(Log);
     end;
 
@@ -77,10 +78,43 @@ codeunit 72304 "DOPSWHS Activity Log Recorder"
         InsertLog(Log);
     end;
 
+    /// <summary>Kuyruğa giren her baskı: hangi belge, hangi yazıcı, kaç kopya, hangi operatör.</summary>
+    internal procedure LogPrint(SourceDoc: Code[50]; PrinterCode: Code[20]; Copies: Integer; PrintFormat: Text; OpCode: Code[6])
+    var
+        Log: Record "DOPSWHS Activity Log";
+    begin
+        Log.Source := Log.Source::Label;
+        Log."Action" := 'Baskı';
+        Log."Action Text" := CopyStr(StrSubstNo('%1 bastı (%2 kopya)', PrintFormat, Copies), 1, MaxStrLen(Log."Action Text"));
+        if PrintFormat = 'ZPL' then
+            Log."Action Text" := CopyStr(StrSubstNo('Etiket bastı (%1 kopya)', Copies), 1, MaxStrLen(Log."Action Text"));
+        Log."Document No." := CopyStr(SourceDoc, 1, MaxStrLen(Log."Document No."));
+        Log."Printer Code" := PrinterCode;
+        Log.Quantity := Copies;
+        Log.Operator := OperatorUser(OpCode);
+        InsertLog(Log);
+    end;
+
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Local User", 'R')]
+    local procedure OperatorUser(OpCode: Code[6]): Code[20]
+    var
+        LocalUser: Record "DOPSWHS Local User";
+    begin
+        if OpCode = '' then
+            exit('');
+        LocalUser.SetRange("Operator Code", OpCode);
+        if LocalUser.FindFirst() then
+            exit(LocalUser.Username);
+    end;
+
     [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Activity Log", 'RI')]
     local procedure InsertLog(var Log: Record "DOPSWHS Activity Log")
     begin
         Log."Entry No." := 0;
+        if Log."Action Text" = '' then
+            Log."Action Text" := Log."Action";
+        if Log.Result = '' then
+            Log.Result := 'TAMAM';
         Log.Insert(true);
     end;
 

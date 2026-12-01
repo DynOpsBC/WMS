@@ -35,6 +35,13 @@ table 72300 "DOPSWHS Activity Log"
         field(22; "Device Time"; DateTime) { Caption = 'Cihaz Saati'; }
         field(23; Source; Enum "DOPSWHS Activity Log Source") { Caption = 'Kaynak'; Editable = false; }
         field(24; "Client Id"; Guid) { Caption = 'Terminal Kayıt Kimliği'; Editable = false; }
+        field(26; "Operator Code"; Code[6]) { Caption = 'Operatör Kodu'; }
+        field(27; Result; Text[10]) { Caption = 'Sonuç'; }
+        field(28; "Error Text"; Text[250]) { Caption = 'Hata'; }
+        field(29; "Action Text"; Text[150]) { Caption = 'Ne Yaptı'; }
+        field(30; "Screen Title"; Text[50]) { Caption = 'Terminal Ekranı'; }
+        field(31; "Printer Code"; Code[20]) { Caption = 'Yazıcı'; }
+        field(32; "BC Location Code"; Code[10]) { Caption = 'Lokasyon'; }
         field(25; "Source Entry No."; Integer) { Caption = 'Kaynak Hareket No.'; Editable = false; }
     }
 
@@ -44,13 +51,30 @@ table 72300 "DOPSWHS Activity Log"
         key(ByTime; "Logged At") { }
         key(ByOperator; Operator, "Logged At") { }
         key(ByDocument; "Document No.", "Logged At") { }
+        key(ByOperatorCode; "Operator Code", "Logged At") { }
+        key(BySource; Source, "Logged At") { }
         key(ByClient; "Client Id") { }
         key(ByItem; "Item No.", "Logged At") { }
     }
 
     trigger OnInsert()
+    var
+        LocalUser: Record "DOPSWHS Local User";
     begin
+        // Operatör kodu cihazdan alınmaz; kullanıcı adından BC'de bulunur.
+        if Operator <> '' then
+            if ReadOperator(LocalUser) then begin
+                "Operator Code" := LocalUser."Operator Code";
+                "Operator Name" := LocalUser."Display Name";
+            end else
+                "Operator Code" := '';
         "Logged At" := CurrentDateTime();
         "BC User ID" := CopyStr(UserId(), 1, MaxStrLen("BC User ID"));
+    end;
+
+    [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Local User", 'R')]
+    local procedure ReadOperator(var LocalUser: Record "DOPSWHS Local User"): Boolean
+    begin
+        exit(LocalUser.Get(Operator));
     end;
 }

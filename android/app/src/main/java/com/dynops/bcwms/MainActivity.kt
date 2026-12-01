@@ -30,6 +30,19 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private val tapLogger = com.dynops.bcwms.ui.UiTapLogger()
+
+  override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+    tapLogger.onTouch(window.decorView, ev)
+    return super.dispatchTouchEvent(ev)
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    // Odak bir alt sayfaya ya da uyarıya geçti: onun tuşları da günlüğe yazılsın.
+    if (!hasFocus) for (delayMs in longArrayOf(0, 150, 600)) window.decorView.postDelayed({ tapLogger.attachToDialogs() }, delayMs)
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     // Warm intent: app zaten foreground'da, Zebra sarı tetik tarayan

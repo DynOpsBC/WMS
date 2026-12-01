@@ -37,6 +37,13 @@ table 72284 "DOPSWHS Local User"
         field(71; "Failed Login Count"; Integer)   { Caption = 'Failed Logins'; Editable = false; }
         field(80; "Created DateTime"; DateTime) { Caption = 'Created'; Editable = false; }
         field(81; "Created By"; Code[50])       { Caption = 'Created By'; Editable = false; }
+        field(85; "Operator Code"; Code[6])
+        {
+            Caption = 'Operatör Kodu';
+            Editable = false;
+            ToolTip = 'OP0000''dan başlayan, kullanıcıya bir kez verilen ve değişmeyen kod. Operatörün bastığı etiketlerde ve işlem günlüğünde görünür.';
+        }
+        field(86; "Department"; Text[50]) { Caption = 'Bölüm'; }
         field(99; "Last Modified DateTime"; DateTime) { Caption = 'Modified'; Editable = false; }
     }
 
@@ -44,6 +51,7 @@ table 72284 "DOPSWHS Local User"
     {
         key(PK; "Username") { Clustered = true; }
         key(Disabled; Disabled) { }
+        key(OperatorCode; "Operator Code") { }
     }
 
     trigger OnInsert()
@@ -51,6 +59,36 @@ table 72284 "DOPSWHS Local User"
         if "Created DateTime" = 0DT then "Created DateTime" := CurrentDateTime();
         if "Created By" = '' then "Created By" := CopyStr(UserId(), 1, 50);
         "Last Modified DateTime" := CurrentDateTime();
+        if "Operator Code" = '' then
+            "Operator Code" := NextOperatorCode();
+    end;
+
+    trigger OnRename()
+    begin
+        Error('Terminal kullanıcı adı değiştirilemez. Kullanıcıyı devre dışı bırakıp yenisini açtırın.');
+    end;
+
+    trigger OnDelete()
+    begin
+        // Kod başkasına geçmesin: silinen kullanıcının eski etiketi yeni kişiyi gösterirdi.
+        Error('Terminal kullanıcısı silinemez; "Devre Dışı" yapın. Operatör kodu başkasına verilmez.');
+    end;
+
+    /// <summary>OP0000'dan başlayan sıradaki kod. Kullanıcı silinemediği için kod yeniden kullanılmaz.</summary>
+    procedure NextOperatorCode(): Code[6]
+    var
+        Last: Record "DOPSWHS Local User";
+        Number: Integer;
+    begin
+        Last.LockTable();
+        Last.SetCurrentKey("Operator Code");
+        Last.SetFilter("Operator Code", 'OP*');
+        if not Last.FindLast() then
+            exit('OP0000');
+        Evaluate(Number, CopyStr(Last."Operator Code", 3));
+        if Number >= 9999 then
+            Error('OP9999''dan sonra operatör kodu verilemez.');
+        exit(CopyStr('OP' + Format(Number + 1, 0, '<Integer,4><Filler Character,0>'), 1, 6));
     end;
 
     trigger OnModify()

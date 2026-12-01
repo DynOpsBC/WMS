@@ -8,6 +8,10 @@ page 72284 "DOPSWHS Local User API"
     EntitySetName = 'localUsers';
     SourceTable = "DOPSWHS Local User";
     DelayedInsert = true;
+    // Kullanıcı kaydı API'den eklenemez/değiştirilemez/silinemez; yalnız anahtarlı işlemler.
+    InsertAllowed = false;
+    ModifyAllowed = false;
+    DeleteAllowed = false;
     ODataKeyFields = "Username";
     Caption = 'Local WMS User API';
 
@@ -19,6 +23,8 @@ page 72284 "DOPSWHS Local User API"
             {
                 field(username; Rec.Username) { Caption = 'username'; }
                 field(displayName; Rec."Display Name") { Caption = 'displayName'; }
+                field(operatorCode; Rec."Operator Code") { Caption = 'operatorCode'; Editable = false; }
+                field(department; Rec."Department") { Caption = 'department'; }
                 field(defaultLocationCode; Rec."Default Location Code") { Caption = 'defaultLocationCode'; }
                 field(defaultBinCode; Rec."Default Bin Code") { Caption = 'defaultBinCode'; }
                 field(locale; Rec.Locale) { Caption = 'locale'; }
@@ -45,22 +51,14 @@ page 72284 "DOPSWHS Local User API"
             Error('Invalid username or password.');
     end;
 
-    /// <summary>Admin-only: yeni kullanıcı oluştur ya da mevcut olanı güncelle (idempotent).</summary>
+    /// <summary>Şifreyi günceller; yönetim anahtarı zorunlu.</summary>
     [ServiceEnabled]
-    procedure register(displayName: Text[100]; password: Text; defaultLocation: Code[10]; defaultBin: Code[20])
+    [NonDebuggable]
+    procedure changePassword(newPassword: Text; managementKey: Text)
     var
         AuthMgt: Codeunit "DOPSWHS Local Auth Mgmt";
     begin
-        AuthMgt.Register(Rec.Username, displayName, password, defaultLocation, defaultBin);
-    end;
-
-    /// <summary>Sadece şifreyi günceller.</summary>
-    [ServiceEnabled]
-    procedure changePassword(newPassword: Text)
-    var
-        AuthMgt: Codeunit "DOPSWHS Local Auth Mgmt";
-    begin
-        AuthMgt.UpdatePassword(Rec.Username, newPassword);
+        AuthMgt.UpdatePassword(Rec.Username, newPassword, managementKey);
     end;
 
     /// <summary>Yerel kullanıcının çözümlenmiş profilini döner (roles + effectiveFilters dahil).
