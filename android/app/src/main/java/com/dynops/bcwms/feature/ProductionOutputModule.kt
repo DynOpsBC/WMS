@@ -59,9 +59,8 @@ internal fun DkcProductionOutputTab() {
                 page.error?.httpCode == 404 ->
                     "HATA: Üretim çıktısı servisi hazır değil. Sistem yöneticinize bildirin."
                 !page.complete && page.rows.isEmpty() -> "HATA: Üretim emirleri alınamadı. Yenileyin."
-                rows.isNotEmpty() && rows.none(::sentToTerminal) -> "Terminale gönderilmiş üretim emri yok."
                 rows.isEmpty() -> if (finished) "Biten üretim emri yok." else "Açık üretim emri yok."
-                else -> "${rows.count(::sentToTerminal)} üretim emri satırı" + if (!page.complete) " (ilk kayıtlar)" else ""
+                else -> "${rows.size} üretim emri satırı" + if (!page.complete) " (ilk kayıtlar)" else ""
             }
         }
     }
@@ -73,24 +72,7 @@ internal fun DkcProductionOutputTab() {
         return
     }
 
-    val visible = rows.filter(::sentToTerminal)
-    val shown = visible.filter { productionOutputMatches(it, search) }
-    // Aranan numara var ama emir gönderilmemiş: "bulunamadı" demek yanıltır.
-    val notSent = shown.isEmpty() && search.isNotBlank() && rows.any { !sentToTerminal(it) && productionOutputMatches(it, search) }
-    val allRows by rememberUpdatedState(rows)
-    LaunchedEffect(Unit) {
-        com.dynops.bcwms.scanner.ScanBus.events.collect { event ->
-            val r = com.dynops.bcwms.scanner.BarcodeIntentResolver.resolve(event.raw)
-            val hits = scannedProductionLines(allRows, listOfNotNull(event.raw, r.value, r.itemNo))
-            val open = hits.filter(::sentToTerminal)
-            when {
-                open.size == 1 -> selected = open.first()
-                open.isNotEmpty() -> search = (r.itemNo ?: r.value).trim()
-                hits.isNotEmpty() -> status = "HATA: $NOT_SENT_TO_TERMINAL ${hits.first().optString("prodOrderNo")}"
-                else -> status = "HATA: Okutulan numaraya ait üretim emri bulunamadı: ${event.raw.trim()}"
-            }
-        }
-    }
+    val shown = rows.filter { productionOutputMatches(it, search) }
     ScrollAwayColumn(Modifier.fillMaxSize().padding(12.dp)) { fullScreenList ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             FilterChip(enabled = !loading, selected = !finished, onClick = { finished = false }, label = { Text("Açık emirler", fontSize = 12.sp) })
@@ -113,13 +95,7 @@ internal fun DkcProductionOutputTab() {
             items(shown, key = { "${it.optString("prodOrderNo")}:${it.optInt("lineNo")}" }) { line ->
                 ProductionOutputCard(line) { selected = line }
             }
-            if (shown.isEmpty() && !loading && rows.isNotEmpty()) item {
-                EmptyState(
-                    if (notSent) NOT_SENT_TO_TERMINAL
-                    else if (visible.isEmpty()) "Terminale gönderilmiş üretim emri yok."
-                    else "Aramaya uyan üretim emri yok."
-                )
-            }
+            if (shown.isEmpty() && !loading && rows.isNotEmpty()) item { EmptyState("Aramaya uyan üretim emri yok.") }
         }
     }
 }
@@ -216,8 +192,7 @@ private fun ProductionOutputDetail(line: JSONObject, onBack: () -> Unit) {
 
     val released = current.optString("status").equals("Released", true)
     // DKC (23 Kas 2026): çıktı sarfiyata bağlı değil; sarfiyat ayrı yapılır.
-    // Emir açıkken BC'den geri alınmışsa yeni çıktı başlamaz; yarım bildirim iptal edilebilir.
-    val blockedReason: String? = if (sentToTerminal(current)) null else NOT_SENT_TO_TERMINAL
+    val blockedReason: String? = null
     val outputCap: Double? = null
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {

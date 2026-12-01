@@ -81,19 +81,6 @@ internal fun productionDateText(isoDate: String): String {
     return if (p.size == 3 && p[0].length == 4 && p[0] != "0001") "${p[2]}.${p[1]}.${p[0]}" else ""
 }
 
-internal const val NOT_SENT_TO_TERMINAL = "Bu emir terminale gönderilmedi."
-
-/** BC ayarı açıksa yalnız gönderilen emir çalışılır; eski BC (alan yok) bütün emirleri verir. */
-internal fun sentToTerminal(line: JSONObject): Boolean =
-    !line.optBoolean("terminalSendRequired") || line.optBoolean("sentToTerminal") ||
-        line.optString("status").equals("Finished", true)
-
-/** Okutulan emir ya da ürün numarasının satırları. Emir numarası ürün numarasından önce gelir. */
-internal fun scannedProductionLines(rows: List<JSONObject>, values: List<String>): List<JSONObject> {
-    fun match(key: String) = rows.filter { r -> values.any { it.isNotBlank() && it.trim().equals(r.optString(key).trim(), true) } }
-    return match("prodOrderNo").ifEmpty { match("itemNo") }
-}
-
 /** Üretim emri no / ürün no / açıklama içinde arama (büyük-küçük harf ayrımı yok). */
 internal fun productionOutputMatches(line: JSONObject, query: String): Boolean {
     val q = query.trim()

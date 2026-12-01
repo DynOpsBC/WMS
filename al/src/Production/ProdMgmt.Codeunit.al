@@ -164,9 +164,7 @@ codeunit 72048 "DOPSWHS Prod Mgmt"
     procedure ReportOutputByProdOrder(ProdOrderNo: Code[20]; RoutingLineNo: Integer; OutputQty: Decimal; ScrapQty: Decimal; Runtime: Decimal; NewLpTemplate: Code[20]; BinCode: Code[20]): Code[20]
     var
         ProdOrderRoutingLine: Record "Prod. Order Routing Line";
-        TerminalSend: Codeunit "DOPSWHS Terminal Send";
     begin
-        TerminalSend.CheckSent(ProdOrderNo);
         ProdOrderRoutingLine.SetRange(Status, ProdOrderRoutingLine.Status::Released);
         ProdOrderRoutingLine.SetRange("Prod. Order No.", ProdOrderNo);
         ProdOrderRoutingLine.SetRange("Routing Reference No.", RoutingLineNo);

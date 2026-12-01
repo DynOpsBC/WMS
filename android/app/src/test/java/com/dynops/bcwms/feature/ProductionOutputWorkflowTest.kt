@@ -172,25 +172,4 @@ class ProductionOutputWorkflowTest {
         assertEquals(null, maxOutputByPicked(listOf(a.copy(pickedInBin = null))))
         assertEquals(null, maxOutputByPicked(emptyList()))
     }
-
-    private fun order(no: String, item: String, required: Boolean, sent: Boolean, status: String = "Released") = JSONObject()
-        .put("prodOrderNo", no).put("itemNo", item).put("status", status)
-        .put("terminalSendRequired", required).put("sentToTerminal", sent)
-
-    @Test
-    fun onlySentOrdersAreWorkedWhenTheSettingIsOn() {
-        assertTrue(sentToTerminal(order("U1", "A", required = false, sent = false)))
-        assertTrue(sentToTerminal(order("U1", "A", required = true, sent = true)))
-        assertFalse(sentToTerminal(order("U1", "A", required = true, sent = false)))
-        assertTrue(sentToTerminal(order("U1", "A", required = true, sent = false, status = "Finished")))
-        assertTrue("eski BC", sentToTerminal(JSONObject().put("prodOrderNo", "U1")))
-    }
-
-    @Test
-    fun scanFindsTheOrderFirstAndAlsoUnsentOnes() {
-        val rows = listOf(order("U1", "U2", true, true), order("U2", "A", true, false))
-        assertEquals(listOf("U2"), scannedProductionLines(rows, listOf("u2 ")).map { it.optString("prodOrderNo") })
-        assertEquals(listOf("U2"), scannedProductionLines(rows, listOf("A")).map { it.optString("prodOrderNo") })
-        assertTrue(scannedProductionLines(rows, listOf("", "Z")).isEmpty())
-    }
 }
