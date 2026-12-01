@@ -106,6 +106,14 @@ page 72061 "DOPSWHS Setup"
                     ToolTip = 'Açık: terminalden sevkiyat kaydedilince palet/koli/kutu paketleme listesi de belge yazıcısına gönderilir.';
                 }
             }
+            group(Quality)
+            {
+                Caption = 'Kalite', Locked = true;
+                field("Quality Control Enabled"; Rec."Quality Control Enabled") { ApplicationArea = All; ToolTip = 'Açıksa aşağıda seçilen işlemler lot başına kalite kaydı açar. Onaylanmayan lot yalnız Karantina işaretli rafa taşınabilir.', Locked = true; }
+                field("Quality On Receipt"; Rec."Quality On Receipt") { ApplicationArea = All; ToolTip = 'Satınalma mal kabulü kalite kaydı açar.', Locked = true; }
+                field("Quality On Output"; Rec."Quality On Output") { ApplicationArea = All; ToolTip = 'Üretim çıktısı kalite kaydı açar.', Locked = true; }
+                field("Quality Before Shipment"; Rec."Quality Before Shipment") { ApplicationArea = All; ToolTip = 'Onaylanmamış lot satış sevkiyatıyla çıkamaz.', Locked = true; }
+            }
             group(LabelStock)
             {
                 Caption = 'Etiket Rulosu (ZPL)';

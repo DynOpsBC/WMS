@@ -391,6 +391,10 @@ table 72000 "DOPSWHS Setup"
             Caption = 'Üretim Emri Terminale Gönderilmeli', Locked = true;
             DataClassification = CustomerContent;
         }
+        field(650; "Quality Control Enabled"; Boolean) { Caption = 'Kalite Kontrolü', Locked = true; DataClassification = CustomerContent; }
+        field(651; "Quality On Receipt"; Boolean) { Caption = 'Mal Kabulde Kalite', Locked = true; DataClassification = CustomerContent; InitValue = true; }
+        field(652; "Quality On Output"; Boolean) { Caption = 'Üretim Çıktısında Kalite', Locked = true; DataClassification = CustomerContent; InitValue = true; }
+        field(653; "Quality Before Shipment"; Boolean) { Caption = 'Sevkiyattan Önce Kalite', Locked = true; DataClassification = CustomerContent; InitValue = true; }
         field(480; "Allow Edition Change"; Boolean)
         {
             // Escape hatch for the edition guard: an admin ticks this before

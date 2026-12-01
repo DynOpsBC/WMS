@@ -17,6 +17,11 @@ table 72254 "DOPSWHS Quality Order"
         field(11; "Source No."; Code[20]) { Caption = 'Source No.'; DataClassification = CustomerContent; }
         field(20; "Item No."; Code[20]) { Caption = 'Item No.'; DataClassification = CustomerContent; TableRelation = Item; }
         field(21; "Item Description"; Text[100]) { Caption = 'Item Description'; DataClassification = CustomerContent; }
+        field(22; "Variant Code"; Code[10]) { Caption = 'Variant Code'; DataClassification = CustomerContent; }
+        field(23; "Lot No."; Code[50]) { Caption = 'Lot No.'; DataClassification = CustomerContent; }
+        field(24; "Item Ledger Entry No."; Integer) { Caption = 'Item Ledger Entry No.'; DataClassification = CustomerContent; Editable = false; }
+        field(25; "Order No."; Code[20]) { Caption = 'Order No.'; DataClassification = CustomerContent; Editable = false; }
+        field(26; "Unit of Measure Code"; Code[10]) { Caption = 'Unit of Measure Code'; DataClassification = CustomerContent; Editable = false; }
         field(30; "Quantity"; Decimal) { Caption = 'Quantity'; DataClassification = CustomerContent; }
         field(31; "Sample Size"; Decimal) { Caption = 'Sample Size'; DataClassification = CustomerContent; }
         field(40; "Location Code"; Code[10]) { Caption = 'Location Code'; DataClassification = CustomerContent; TableRelation = Location; }
@@ -43,5 +48,6 @@ table 72254 "DOPSWHS Quality Order"
         key(PK; "No.") { Clustered = true; }
         key(Status; "Status") { }
         key(Source; "Source Type", "Source No.") { }
+        key(Lot; "Item No.", "Variant Code", "Lot No.", "Location Code", Status) { }
     }
 }
