@@ -929,7 +929,7 @@ private fun firstValue(obj: JSONObject, vararg keys: String): String {
 private fun EmptyState(message: String) {
     Card(
         Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))
+        colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFF5F5F5))
     ) {
         Text(message, Modifier.padding(16.dp), fontSize = 13.sp, color = Color(0xFF616161))
     }

@@ -1024,7 +1024,7 @@ private fun CountV2Document(no: String, onBack: () -> Unit) {
                         if (busy) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                         } else {
-                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE4E6))) {
+                            Card(colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFFE4E6))) {
                                 Text(
                                     if (lines.isNotEmpty()) classicCountSheetV2Message(lines.size)
                                     else "Bu belge henüz V2 için hazırlanmadı. Sayfa Listesi'ne dönüp Yeni V2 Sayımı Oluştur'u kullanın.",

@@ -35,6 +35,20 @@ import com.dynops.bcwms.ui.resolveCompanyBrand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import androidx.compose.ui.graphics.luminance
+
+/** Giriş ekranı renkleri: açık ve koyu temada zemin ile yazı birlikte değişir. */
+private object LoginColors {
+    val dark: Boolean @Composable get() = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val text: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+    val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+    val accent: Color @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
+    val card: Color @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+    val picked: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
+    val selected: Color @Composable get() = if (dark) Color(0xFF17392A) else Color(0xFFDFF4E5)
+    val warn: Color @Composable get() = if (dark) Color(0xFF3B2A12) else Color(0xFFFFF3E0)
+    val warnText: Color @Composable get() = if (dark) Color(0xFFFFD59A) else Color(0xFF8A3B00)
+}
 
 private enum class Step { Email, DeviceCode, SelectEnvCompany, LocalUser, SelectCompanyAfterLogin }
 
@@ -502,6 +516,8 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
     }
 
     val loginBrand = resolveCompanyBrand(BcApi.getCompanyName(context), BuildConfig.FLAVOR)
+    // Koyu temada DKC'nin siyahı zeminde kaybolur; okunur vurgu rengine geçilir.
+    val brandTone = if (LoginColors.dark && loginBrand.primary.luminance() < 0.2f) LoginColors.accent else loginBrand.primary
     val screenScroll = rememberScrollState()
     // EMU: the code screen starts at the top so the code is the first thing seen.
     val microsoftCodeScreen = simpleSignIn && step == Step.DeviceCode
@@ -538,7 +554,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                     )
                 } else {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = loginBrand.primary.copy(alpha = 0.10f)),
+                        colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = brandTone.copy(alpha = 0.10f)),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -548,10 +564,10 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                         ) {
                             Box(
                                 Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
-                                    .background(loginBrand.primary.copy(alpha = 0.16f)),
+                                    .background(brandTone.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("@", fontWeight = FontWeight.Black, color = loginBrand.primary)
+                                Text("@", fontWeight = FontWeight.Black, color = brandTone)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -571,7 +587,10 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                         onClick = { startMicrosoftSignIn() },
                         enabled = !busy && email.isNotBlank(),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = loginBrand.primary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = brandTone,
+                            contentColor = if (brandTone.luminance() > 0.4f) Color(0xFF0A0E18) else Color.White,
+                        ),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                     ) {
                         Text(
@@ -644,10 +663,10 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                 if (BcApi.hasToken(context)) Text(
                     listOf(BcApi.getCompanyName(context), BcApi.getEnvironment(context)).filter(String::isNotBlank).joinToString(" · "),
                     fontSize = 12.sp,
-                    color = Color.Gray,
+                    color = LoginColors.muted,
                 )
                 Spacer(Modifier.height(12.dp))
-                Text("Bu cihazın terminali", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.Gray)
+                Text("Bu cihazın terminali", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = LoginColors.muted)
                 Spacer(Modifier.height(6.dp))
                 when {
                     terminalsLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -664,7 +683,8 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                 status = ""
                             },
                             colors = CardDefaults.cardColors(
-                                containerColor = if (selected) Color(0xFFDFF4E5) else Color(0xFFF3F0FF),
+                                contentColor = LoginColors.text,
+                                containerColor = if (selected) LoginColors.selected else LoginColors.card,
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -674,10 +694,10 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                     Text(terminal.code, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                     Text(
                                         "Etiket: ${terminal.labelPrinterCode.ifBlank { "Seçilmedi" }} · Belge: ${terminal.documentPrinterCode.ifBlank { "Seçilmedi" }}",
-                                        fontSize = 11.sp, color = Color.Gray,
+                                        fontSize = 11.sp, color = LoginColors.muted,
                                     )
                                 }
-                                Text(if (selected) "✓" else "›", fontSize = 20.sp, color = Color(0xFF6C5CE7))
+                                Text(if (selected) "✓" else "›", fontSize = 20.sp, color = LoginColors.accent)
                             }
                         }
                     }
@@ -685,12 +705,12 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                 }
                 Spacer(Modifier.height(12.dp))
                 if (!BcApi.hasToken(context)) {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0))) {
+                    Card(colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = LoginColors.warn)) {
                         Text(
                             "Bu cihaz henüz kurulmamış. Yöneticiniz kurulumu yapmalı.",
                             Modifier.fillMaxWidth().padding(12.dp),
                             fontSize = 12.sp,
-                            color = Color(0xFF6D4C41),
+                            color = LoginColors.warnText,
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -703,19 +723,19 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(10.dp))
-                                Text("Kullanıcılar yükleniyor...", fontSize = 12.sp, color = Color.Gray)
+                                Text("Kullanıcılar yükleniyor...", fontSize = 12.sp, color = LoginColors.muted)
                             }
                             Spacer(Modifier.height(8.dp))
                         }
                         localUsers.isNotEmpty() -> {
-                            Text("Adınıza dokunun", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.Gray)
+                            Text("Adınıza dokunun", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = LoginColors.muted)
                             Spacer(Modifier.height(8.dp))
 
                             // Kurulum/saha testi için servis hesabıyla yönetici geçişi.
                             if (showAdminShortcutCard(BuildConfig.FLAVOR)) Card(
                                 onClick = { startVerifiedAdminSession() },
                                 enabled = !busy,
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
+                                colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = LoginColors.warn),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                             ) {
@@ -725,10 +745,10 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                 ) {
                                     Box(
                                         Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                                            .background(Color(0xFFEF6C00).copy(alpha = 0.15f)),
+                                            .background(LoginColors.warnText.copy(alpha = 0.15f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text("A", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF6C00))
+                                        Text("A", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = LoginColors.warnText)
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
@@ -737,30 +757,30 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                             Spacer(Modifier.width(6.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(50),
-                                                color = Color(0xFFEF6C00).copy(alpha = 0.15f),
+                                                color = LoginColors.warnText.copy(alpha = 0.15f),
                                             ) {
                                                 Text(
                                                     "destek",
                                                     Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = Color(0xFFBF360C),
+                                                    color = LoginColors.warnText,
                                                 )
                                             }
                                         }
                                         Text(
                                             "Şifresiz, BC hesabıyla devam et",
-                                            fontSize = 11.sp, color = Color.Gray,
+                                            fontSize = 11.sp, color = LoginColors.muted,
                                         )
                                     }
-                                    Text("›", fontSize = 20.sp, color = Color(0xFFEF6C00))
+                                    Text("›", fontSize = 20.sp, color = LoginColors.warnText)
                                 }
                             }
 
                             localUsers.forEach { u ->
                                 Card(
                                     onClick = { localUsername = u.username; manualUserEntry = false; status = "" },
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF3F0FF)),
+                                    colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = LoginColors.card),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                 ) {
@@ -771,14 +791,14 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                         // Avatar: adın baş harfi (emoji yerine — kurumsal görünüm).
                                         Box(
                                             Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                                                .background(Color(0xFF6C5CE7).copy(alpha = 0.15f)),
+                                                .background(LoginColors.accent.copy(alpha = 0.15f)),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
                                                 u.displayName.ifBlank { u.username }.take(1).uppercase(),
                                                 fontSize = 17.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF6C5CE7),
+                                                color = LoginColors.accent,
                                             )
                                         }
                                         Spacer(Modifier.width(12.dp))
@@ -788,9 +808,9 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 15.sp,
                                             )
-                                            Text(u.username, fontSize = 11.sp, color = Color.Gray)
+                                            Text(u.username, fontSize = 11.sp, color = LoginColors.muted)
                                         }
-                                        Text("›", fontSize = 20.sp, color = Color(0xFF6C5CE7))
+                                        Text("›", fontSize = 20.sp, color = LoginColors.accent)
                                     }
                                 }
                             }
@@ -804,7 +824,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                         else -> {
                             if (usersError.isNotBlank()) {
                                 Card(
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+                                    colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = LoginColors.warn),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -812,7 +832,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                         operatorFacingStatus(usersError),
                                         Modifier.padding(12.dp),
                                         fontSize = 11.sp,
-                                        color = Color(0xFF6D4C41),
+                                        color = LoginColors.warnText,
                                     )
                                 }
                                 Spacer(Modifier.height(10.dp))
@@ -834,7 +854,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                                     Text(
                                         operatorFacingStatus(status),
                                         fontSize = 13.sp,
-                                        color = if (status.startsWith("🔴")) MaterialTheme.colorScheme.error else Color.Gray,
+                                        color = if (status.startsWith("🔴")) MaterialTheme.colorScheme.error else LoginColors.muted,
                                     )
                                 }
                                 Spacer(Modifier.height(10.dp))
@@ -853,7 +873,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                 // Seçilmiş kullanıcı rozeti + değiştir
                 if (localUsername.isNotBlank() && !manualUserEntry) {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE7F6)),
+                        colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = LoginColors.picked),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -864,23 +884,23 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                             val disp = localUsers.firstOrNull { it.username == localUsername }?.displayName.orEmpty()
                             Box(
                                 Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF6C5CE7).copy(alpha = 0.18f)),
+                                    .background(LoginColors.accent.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     disp.ifBlank { localUsername }.take(1).uppercase(),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF6C5CE7),
+                                    color = LoginColors.accent,
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(disp.ifBlank { localUsername }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                if (disp.isNotBlank()) Text(localUsername, fontSize = 11.sp, color = Color.Gray)
+                                if (disp.isNotBlank()) Text(localUsername, fontSize = 11.sp, color = LoginColors.muted)
                             }
                             TextButton(onClick = { localUsername = ""; localPassword = ""; status = "" }) {
-                                Text("Değiştir", fontSize = 12.sp)
+                                Text("Değiştir", fontSize = 12.sp, color = LoginColors.accent)
                             }
                         }
                     }
@@ -930,14 +950,14 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                     TextButton(
                         onClick = { showForgotPassword = true },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
-                    ) { Text("Şifremi unuttum", fontSize = 12.sp, color = Color(0xFF6C5CE7)) }
+                    ) { Text("Şifremi unuttum", fontSize = 12.sp, color = LoginColors.accent) }
                 }
                 Spacer(Modifier.height(12.dp))
                 // DKÇ (17 Eyl 2026): setup routes (device connection, environment,
                 // admin session) live under one small "Gelişmiş" toggle so the
                 // operator screen is just the name list and the password.
                 TextButton(onClick = { showAdvanced = !showAdvanced }) {
-                    Text(if (showAdvanced) "Gelişmiş ▴" else "Gelişmiş ▾", fontSize = 12.sp, color = Color.Gray)
+                    Text(if (showAdvanced) "Gelişmiş ▴" else "Gelişmiş ▾", fontSize = 12.sp, color = LoginColors.muted)
                 }
                 if (showAdvanced) TextButton(onClick = { step = Step.Email; status = ""; manualUserEntry = false }) { Text("Cihaz bağlantısı", fontSize = 12.sp) }
                 if (showAdvanced && !showAdminShortcutCard(BuildConfig.FLAVOR) && allowAdminBypass(BuildConfig.FLAVOR)) {
@@ -978,7 +998,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                 Text("Hangi şirkette çalışacaksınız?", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 if (signedInAs.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
-                    Text("$signedInAs olarak girdiniz", fontSize = 12.sp, color = Color.Gray)
+                    Text("$signedInAs olarak girdiniz", fontSize = 12.sp, color = LoginColors.muted)
                 }
                 Spacer(Modifier.height(14.dp))
                 val activeId = BcApi.getCompanyId(context)
@@ -1005,7 +1025,8 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                         },
                         enabled = !busy,
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isActive) Color(0xFFEDE7F6) else Color(0xFFF3F0FF),
+                            contentColor = LoginColors.text,
+                            containerColor = if (isActive) LoginColors.picked else LoginColors.card,
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -1017,16 +1038,16 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                             Column(Modifier.weight(1f)) {
                                 Text(c.displayName, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                 if (isActive)
-                                    Text("son kullandığınız şirket", fontSize = 11.sp, color = Color(0xFF6C5CE7))
+                                    Text("son kullandığınız şirket", fontSize = 11.sp, color = LoginColors.accent)
                             }
-                            Text("›", fontSize = 20.sp, color = Color(0xFF6C5CE7))
+                            Text("›", fontSize = 20.sp, color = LoginColors.accent)
                         }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Şirketi sonradan ana ekrandaki \"Şirket Değiştir\" ile de değiştirebilirsiniz.",
-                    fontSize = 11.sp, color = Color.Gray,
+                    fontSize = 11.sp, color = LoginColors.muted,
                 )
             }
 
@@ -1040,7 +1061,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                     approved = signInApproved,
                     copied = codeCopied,
                     busy = busy,
-                    brandColor = loginBrand.primary,
+                    brandColor = brandTone,
                     onCopyAndOpen = {
                         if (pending != null) {
                             codeCopied = copySignInCode(context, pending.userCode) || codeCopied
@@ -1053,13 +1074,13 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                 )
             } else {
                 val code = deviceCode
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE7F6))) {
+                Card(colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = LoginColors.picked)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Tarayıcıda şu kodu girin:", fontSize = 13.sp)
                         Spacer(Modifier.height(8.dp))
-                        Text(code?.userCode ?: "", fontWeight = FontWeight.Bold, fontSize = 30.sp, color = Color(0xFF4527A0))
+                        Text(code?.userCode ?: "", fontWeight = FontWeight.Bold, fontSize = 30.sp, color = LoginColors.accent)
                         Spacer(Modifier.height(8.dp))
-                        Text(code?.verificationUri ?: "", fontSize = 13.sp, color = Color(0xFF4527A0), textAlign = TextAlign.Center)
+                        Text(code?.verificationUri ?: "", fontSize = 13.sp, color = LoginColors.accent, textAlign = TextAlign.Center)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -1121,7 +1142,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                     Card(
                         onClick = { selectedEnv = ec },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                        colors = CardDefaults.cardColors(containerColor = if (sel) Color(0xFFD1C4E9) else Color(0xFFF5F5F5))
+                        colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = if (sel) LoginColors.picked else LoginColors.card)
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = sel, onClick = { selectedEnv = ec })
@@ -1166,7 +1187,7 @@ fun LoginFlow(onConnected: (Boolean) -> Unit, onEntered: () -> Unit = {}) {
                     ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(c.displayName, fontWeight = FontWeight.Medium)
-                            Text("Seçmek için dokunun →", fontSize = 11.sp, color = Color(0xFF6A1B9A))
+                            Text("Seçmek için dokunun →", fontSize = 11.sp, color = LoginColors.accent)
                         }
                     }
                 }
@@ -1210,7 +1231,7 @@ private fun TokenPasteFallback(onConnected: (Boolean) -> Unit) {
     var status by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth()) {
         Text("az account get-access-token --resource https://api.businesscentral.dynamics.com --query accessToken -o tsv",
-            fontSize = 10.sp, color = Color.Gray)
+            fontSize = 10.sp, color = LoginColors.muted)
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(token, { token = it }, label = { Text("Erişim belirteci") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
         Spacer(Modifier.height(8.dp))
@@ -1241,11 +1262,11 @@ private fun ForgotPasswordSheet(username: String, onDismiss: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(
                 if (username.isNotBlank()) "Kullanıcı: $username" else "WMS operatör şifresi",
-                fontSize = 12.sp, color = Color.Gray,
+                fontSize = 12.sp, color = LoginColors.muted,
             )
             Spacer(Modifier.height(16.dp))
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+                colors = CardDefaults.cardColors(contentColor = LoginColors.text, containerColor = LoginColors.warn),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1255,7 +1276,7 @@ private fun ForgotPasswordSheet(username: String, onDismiss: () -> Unit) {
                     Text(
                         "Güvenlik gereği WMS şifreleri Business Central'da şifrelenmiş saklanır. " +
                             "Depo sorumlunuz size yeni bir şifre belirlemeli.",
-                        fontSize = 12.sp, color = Color(0xFF6D4C41),
+                        fontSize = 12.sp, color = LoginColors.warnText,
                     )
                 }
             }

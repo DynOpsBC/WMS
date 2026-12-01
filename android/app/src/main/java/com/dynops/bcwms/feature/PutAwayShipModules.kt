@@ -3158,7 +3158,7 @@ private fun ShipSalesOrder(no: String, onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
+                    colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFEF3C7)),
                 ) {
                     Text(
                         if (trackingRequiresWarehouse)

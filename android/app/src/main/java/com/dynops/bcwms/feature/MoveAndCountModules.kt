@@ -839,7 +839,7 @@ fun AdHocMoveModule() {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
+                colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFE8F5E9)),
             ) {
                 Column(Modifier.padding(14.dp)) {
                     Text("✅ Hareket kaydedildi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF2E7D32))
@@ -1341,7 +1341,7 @@ private fun CountDocument(no: String, onBack: () -> Unit) {
             }
             if (recountLines.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE4E6))) {
+                Card(colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFFE4E6))) {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text("Yeniden sayılması gereken ${recountLines.size} satır", fontWeight = FontWeight.Bold, color = Color(0xFF9F1239))
                         recountLines.take(8).forEach { line ->
@@ -1358,7 +1358,7 @@ private fun CountDocument(no: String, onBack: () -> Unit) {
             if (capabilities != null && !capabilities.varianceReady) {
                 Spacer(Modifier.height(8.dp))
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE4E6)),
+                    colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFFE4E6)),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -3716,7 +3716,7 @@ fun ComingSoonScreen(title: String, note: String) {
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0))) {
+        Card(colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFFF3E0))) {
             Column(Modifier.padding(16.dp)) {
                 Text("Yakında (Faz 2)", fontWeight = FontWeight.Bold, color = Color(0xFFEF6C00))
                 Spacer(Modifier.height(6.dp))

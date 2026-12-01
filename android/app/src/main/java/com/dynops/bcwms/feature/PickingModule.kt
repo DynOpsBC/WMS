@@ -1203,7 +1203,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
                 // toplama sadece "Kendime Ata" ile başlatılabilir.
                 notAssigned -> Column {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE7F6)),
+                        colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFEDE7F6)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1223,7 +1223,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
                 // önce açıkça devralmalı — sessizce ortak toplama yapılamaz.
                 identityUnresolved -> Column {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
+                        colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFFF3E0)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1235,7 +1235,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
                 }
                 lockedByOther -> Column {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE)),
+                        colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFFEBEE)),
                         border = BorderStroke(1.dp, OtherUserRed.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1261,7 +1261,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
                 // ELOG: atandıktan sonra, toplamadan ÖNCE ana sepeti (LP) okut.
                 needsMainLp -> Column {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1275,7 +1275,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
 
                             // Önerilen sepet kartı — sistem toplama başlarken numara üretir.
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE7F6)),
+                                colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFEDE7F6)),
                                 border = BorderStroke(1.dp, PickAccent.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -1326,7 +1326,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
                 }
                 allCollected -> Column {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
+                        colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFE8F5E9)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1346,7 +1346,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
                 }
                 !binVerified && !currentBin.isNullOrBlank() -> Column {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
+                        colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = Color(0xFFFFF3E0)),
                         border = BorderStroke(2.dp, Color(0xFFEF6C00)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1418,7 +1418,7 @@ private fun GuidedPickDocument(no: String, flowMode: OutboundFlowMode? = null, o
                                 },
                                 // ELOG: henüz toplanmamış (bekleyen) satırlar hafif kırmızı/pembe
                                 // zeminde belirginleşsin; toplananlar yeşile döner.
-                                colors = CardDefaults.cardColors(containerColor = if (done) Color(0xFFE8F5E9) else Color(0xFFFFF0F0)),
+                                colors = CardDefaults.cardColors(contentColor = Color(0xFF18212F), containerColor = if (done) Color(0xFFE8F5E9) else Color(0xFFFFF0F0)),
                                 border = BorderStroke(1.dp, if (done) Color(0xFF66BB6A) else Color(0xFFF3BDBD)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
