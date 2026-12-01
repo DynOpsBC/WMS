@@ -11,6 +11,9 @@ table 72300 "DOPSWHS Activity Log"
     DataClassification = CustomerContent;
     LookupPageId = "DOPSWHS Activity Log";
     DrillDownPageId = "DOPSWHS Activity Log";
+    // ShopFloor (ayrı uygulama, bağımlılık yok) başlat/durdur/bitir satırı ekleyebilsin.
+    InherentPermissions = I;
+    InherentEntitlements = I;
 
     fields
     {
