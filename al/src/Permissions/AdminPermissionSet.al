@@ -26,7 +26,7 @@ permissionset 72094 "DOPSWHS-ADMIN"
         tabledata "DOPSWHS LP Header" = RIMD,
         tabledata "DOPSWHS LP Line" = RIMD,
         tabledata "DOPSWHS LP Movement Ledger" = RIMD,
-        tabledata "DOPSWHS Activity Log" = RIMD,
+        tabledata "DOPSWHS Activity Log" = RI,
         tabledata "DOPSWHS LP Template" = RIMD,
         tabledata "DOPSWHS LP Auto Rule" = RIMD,
         tabledata "DOPSWHS Packing List Buffer" = RIMD,

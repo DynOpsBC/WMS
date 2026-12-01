@@ -42,13 +42,26 @@ page 72301 "DOPSWHS Activity Log API"
                 field(lpNo; Rec."LP No.") { Caption = 'lpNo'; }
                 field(details; Rec.Details) { Caption = 'details'; }
                 field(appVersion; Rec."App Version") { Caption = 'appVersion'; }
+                field(clientId; Rec."Client Id") { Caption = 'clientId'; }
+                field(source; Rec.Source) { Caption = 'source'; Editable = false; }
+                field(sourceEntryNo; Rec."Source Entry No.") { Caption = 'sourceEntryNo'; Editable = false; }
                 field(deviceTime; Rec."Device Time") { Caption = 'deviceTime'; }
             }
         }
     }
 
     trigger OnInsertRecord(BelowxRec: Boolean): Boolean
+    var
+        Existing: Record "DOPSWHS Activity Log";
     begin
+        // Bağlantı kopunca terminal aynı satırı yeniden gönderir; ikinci kez yazılmaz.
+        if not IsNullGuid(Rec."Client Id") then begin
+            Existing.SetRange("Client Id", Rec."Client Id");
+            if not Existing.IsEmpty() then
+                Error('Bu günlük satırı zaten kayıtlı.');
+        end;
+        Rec.Source := Rec.Source::Terminal;
+        Rec."Source Entry No." := 0;
         Rec."Entry No." := 0;
         exit(true);
     end;

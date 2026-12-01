@@ -18,12 +18,29 @@ class ActivityLogTest {
         assertNull(ActivityLog.describe("POST", "appUserProfiles('DEFAULT')/Microsoft.NAV.resolveCurrent", null))
         assertNull(ActivityLog.describe("POST", "items('X')/Microsoft.NAV.getStock", null))
         assertNull(ActivityLog.describe("POST", "activityLogs", "{}"))
-        assertNull(ActivityLog.describe("POST", "localUsers('A')/Microsoft.NAV.verify", "{}"))
         assertNull(ActivityLog.describe("GET", "picks", null))
     }
     @Test fun plainCreateAndPatch() {
         assertEquals("movements.create", ActivityLog.describe("POST", "movements", """{"itemNo":"A","fromBin":"R1","toBin":"R2","quantity":2}""")!!.action)
         val p = ActivityLog.describe("PATCH", "licensePlates('LP000001')", "{}")!!
         assertEquals("licensePlates.update", p.action); assertEquals("LP000001", p.documentNo)
+    }
+    @Test fun lineKeyIsNotTheDocumentNumber() {
+        assertEquals("RE000163", ActivityLog.describe("PATCH", "receiptLines(no='RE000163',lineNo=10000)", "{}")!!.documentNo)
+        assertEquals("UR000450", ActivityLog.describe("POST", "productionOrderLines(status='Released',prodOrderNo='UR000450',lineNo=10000)/Microsoft.NAV.prepareOutput", "{}")!!.documentNo)
+        assertEquals("PU000552", ActivityLog.describe("PATCH", "putAwayLines(activityType='Put-away',no='PU000552',lineNo=20000)", "{}")!!.documentNo)
+    }
+    @Test fun signInIsLoggedWithoutThePin() {
+        val e = ActivityLog.describe("POST", "localUsers('TUNAY.KAYA')/Microsoft.NAV.verify", """{"pin":"1234","password":"x"}""")!!
+        assertEquals("localUsers.verify", e.action); assertEquals("TUNAY.KAYA", e.documentNo); assertEquals("", e.details)
+    }
+    @Test fun undeliveredRowsWaitAndOldServersAreSupported() {
+        assertEquals(ActivityLog.Delivery.DONE, ActivityLog.delivery(201, true, "", true))
+        assertEquals(ActivityLog.Delivery.RETRY, ActivityLog.delivery(0, false, "timeout", true))
+        assertEquals(ActivityLog.Delivery.RETRY, ActivityLog.delivery(503, false, "", true))
+        assertEquals(ActivityLog.Delivery.RETRY, ActivityLog.delivery(401, false, "", true))
+        assertEquals(ActivityLog.Delivery.UNSUPPORTED, ActivityLog.delivery(404, false, "", true))
+        assertEquals(ActivityLog.Delivery.WITHOUT_ID, ActivityLog.delivery(400, false, "The property 'clientId' does not exist", true))
+        assertEquals(ActivityLog.Delivery.DONE, ActivityLog.delivery(400, false, "Bu günlük satırı zaten kayıtlı.", true))
     }
 }

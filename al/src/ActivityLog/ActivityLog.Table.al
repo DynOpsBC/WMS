@@ -2,7 +2,8 @@
 /// El terminalinde yapılan her işlemin kaydı: hangi operatör, hangi terminalde,
 /// ne zaman, hangi belgede, hangi ürün/lot/raf/miktarla ne yaptı. Terminal her
 /// başarılı işlemden sonra activityLogs API'sine bir satır yazar. Kayıtlar
-/// değiştirilmez ve silinmez (yalnız yönetici izin kümesi silebilir).
+/// değiştirilemez ve silinemez (kilit: codeunit 72304). BC'de deftere işlenen her
+/// depo, stok ve LP hareketi de kaynağı ne olursa olsun buraya yazılır.
 /// </summary>
 table 72300 "DOPSWHS Activity Log"
 {
@@ -32,6 +33,9 @@ table 72300 "DOPSWHS Activity Log"
         field(20; Details; Text[250]) { Caption = 'Ayrıntı'; }
         field(21; "App Version"; Text[30]) { Caption = 'Uygulama Sürümü'; }
         field(22; "Device Time"; DateTime) { Caption = 'Cihaz Saati'; }
+        field(23; Source; Enum "DOPSWHS Activity Log Source") { Caption = 'Kaynak'; Editable = false; }
+        field(24; "Client Id"; Guid) { Caption = 'Terminal Kayıt Kimliği'; Editable = false; }
+        field(25; "Source Entry No."; Integer) { Caption = 'Kaynak Hareket No.'; Editable = false; }
     }
 
     keys
@@ -40,6 +44,7 @@ table 72300 "DOPSWHS Activity Log"
         key(ByTime; "Logged At") { }
         key(ByOperator; Operator, "Logged At") { }
         key(ByDocument; "Document No.", "Logged At") { }
+        key(ByClient; "Client Id") { }
         key(ByItem; "Item No.", "Logged At") { }
     }
 
