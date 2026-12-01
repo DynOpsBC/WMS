@@ -376,7 +376,7 @@ private fun ProductionLabelSheet(
                     for ((i, batch) in batches.withIndex()) {
                         status = "Etiketler gönderiliyor: ${i + 1}/${batches.size}"
                         val body = JSONObject()
-                            .put("rowsJson", receiptLabelRowsJson(batch, orderNo, date))
+                            .put("rowsJson", withOutputEntry(receiptLabelRowsJson(batch, orderNo, date), lot.entryNo))
                             .put("printerId", printer)
                             .toString()
                         val r = BcApi.boundAction(context, "items", itemNo, "printProductionLabels", body)

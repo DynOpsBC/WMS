@@ -104,6 +104,89 @@ codeunit 72306 "DOPSWHS Label English"
         exit(TurkishKind);
     end;
 
+    /// <summary>LP000619 → 000619. Etikette "LP" yazmaz; QR ve barkod tam numarayı taşır.</summary>
+    procedure NumberOnly(LpNo: Text): Text
+    begin
+        if LpNo.ToUpper().StartsWith('LP') and (StrLen(LpNo) > 2) then
+            exit(CopyStr(LpNo, 3));
+        exit(LpNo);
+    end;
+
+    /// <summary>Çıktının BC'ye bildirildiği an (Türkiye saati). Terminal hareket numarasını gönderir; göndermezse emrin o lottaki son çıktısı.</summary>
+    procedure ReportedText(ItemNo: Text; LotNo: Text; OrderNo: Text; EntryNo: Integer): Text
+    var
+        Entry: Record "Item Ledger Entry";
+    begin
+        if EntryNo > 0 then
+            if Entry.Get(EntryNo) and (Entry."Entry Type" = Entry."Entry Type"::Output) and (Entry."Item No." = ItemNo) then
+                exit(LocalText(Entry.SystemCreatedAt));
+        if FindOutput(Entry, ItemNo, LotNo, OrderNo) then
+            exit(LocalText(Entry.SystemCreatedAt));
+        exit('');
+    end;
+
+    /// <summary>LP'deki (palette kutulardaki) ürünün en son çıktı bildirimi.</summary>
+    procedure LpReportedText(LpNo: Code[20]): Text
+    var
+        Child: Record "DOPSWHS LP Header";
+        Latest: DateTime;
+    begin
+        Latest := LineReported(LpNo);
+        Child.SetRange("Parent LP No.", LpNo);
+        if Child.FindSet() then
+            repeat
+                if LineReported(Child."No.") > Latest then
+                    Latest := LineReported(Child."No.");
+            until Child.Next() = 0;
+        exit(LocalText(Latest));
+    end;
+
+    local procedure LineReported(LpNo: Code[20]): DateTime
+    var
+        Line: Record "DOPSWHS LP Line";
+        Entry: Record "Item Ledger Entry";
+        Latest: DateTime;
+    begin
+        Line.SetRange("LP No.", LpNo);
+        Line.SetFilter("Item No.", '<>%1', '');
+        if Line.FindSet() then
+            repeat
+                if not ((Line."Source Item Ledger Entry No." <> 0) and Entry.Get(Line."Source Item Ledger Entry No.") and
+                        (Entry."Entry Type" = Entry."Entry Type"::Output))
+                then
+                    if not FindOutput(Entry, Line."Item No.", Line."Lot No.", '') then
+                        Clear(Entry);
+                if Entry.SystemCreatedAt > Latest then
+                    Latest := Entry.SystemCreatedAt;
+            until Line.Next() = 0;
+        exit(Latest);
+    end;
+
+    local procedure FindOutput(var Entry: Record "Item Ledger Entry"; ItemNo: Text; LotNo: Text; OrderNo: Text): Boolean
+    begin
+        Entry.Reset();
+        Entry.SetCurrentKey("Item No.", "Entry Type");
+        Entry.SetRange("Item No.", CopyStr(ItemNo, 1, 20));
+        Entry.SetRange("Entry Type", Entry."Entry Type"::Output);
+        Entry.SetFilter(Quantity, '>0');
+        if LotNo <> '' then
+            Entry.SetRange("Lot No.", CopyStr(LotNo, 1, 50));
+        if OrderNo <> '' then
+            Entry.SetRange("Order No.", CopyStr(OrderNo, 1, 20));
+        exit(Entry.FindLast());
+    end;
+
+    /// <summary>gg.aa.yyyy ss:dd, Türkiye saati. Oturumun saat dilimi karışmasın diye UTC metninden hesaplanır.</summary>
+    local procedure LocalText(At: DateTime): Text
+    var
+        Iso: Text;
+    begin
+        if At = 0DT then
+            exit('');
+        Iso := Format(At + 3 * 60 * 60 * 1000, 0, 9);
+        exit(CopyStr(Iso, 9, 2) + '.' + CopyStr(Iso, 6, 2) + '.' + CopyStr(Iso, 1, 4) + ' ' + CopyStr(Iso, 12, 5));
+    end;
+
     /// <summary>LP'nin ya da üstündeki kutuların içinde üretim çıkışı ürün/lot var mı.</summary>
     procedure IsProductionLp(LpNo: Code[20]): Boolean
     var

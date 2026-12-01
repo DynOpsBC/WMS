@@ -173,12 +173,12 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             repeat
                 LineCount += 1;
                 if LineCount = 1 then begin
-                    ItemText := PartNo(Content."Item No.");
+                    ItemText := Content."Item No.";
                     if Item.Get(Content."Item No.") then
                         ItemText += '  ' + ItemName(Item);
                     QtyText := StrSubstNo(L('MİKTAR: %1 %2', 'QTY: %1 %2'), Qty(Content.Quantity), Unit(Content."Unit of Measure"));
                     if Content."Lot No." <> '' then
-                        LotText := 'LOT: ' + Content."Lot No.";
+                        LotText := LotPrefix() + Content."Lot No.";
                 end;
             until Content.Next() = 0;
             if LineCount > 1 then begin
@@ -200,8 +200,8 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         else
             Kind += L(' / LP ETİKETİ', '');
         Zpl := Canvas.Frame(Kind, PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
-        NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont(), 28);
-        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
+        NoFont := Canvas.FitFont(DisplayNo(LP, LP."No."), ColumnWidth, Canvas.BigFont(), 28);
+        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, DisplayNo(LP, LP."No."));
         Y += NoFont + 6;
         Zpl += TextLine(Canvas, X, Y, ColumnWidth, ItemText);
         Zpl += TextLine(Canvas, X, Y, ColumnWidth, LotText);
@@ -232,8 +232,8 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         Canvas.Init();
         CollectContent(LP, Canvas.MaxContentLines(), Template."Label Includes Contents", Lines, TotalsText);
         Zpl := Canvas.Frame(L('PALET', 'PALLET'), PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
-        NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
-        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
+        NoFont := Canvas.FitFont(DisplayNo(LP, LP."No."), ColumnWidth, Canvas.BigFont() - 8, 28);
+        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, DisplayNo(LP, LP."No."));
         Y += NoFont + 6;
         Zpl += ContentLines(Canvas, X, Y, ColumnWidth, Lines);
         Zpl += Canvas.Write(X, Y, Canvas.NormalFont(), ColumnWidth, CopyStr(TotalsText, 1, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont())));
@@ -275,13 +275,13 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             while Lines.Count() > 1 do
                 Lines.RemoveAt(Lines.Count());
         if LP."Parent LP No." <> '' then
-            ParentText := ParentCaption + ': ' + LP."Parent LP No." + ParentKindSuffix(LP."Parent LP No.")
+            ParentText := ParentCaption + ': ' + ShortNo(LP."Parent LP No.") + ParentKindSuffix(LP."Parent LP No.")
         else
             ParentText := ParentCaption + ': —';
 
         Zpl := Canvas.Frame(Title, PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
-        NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
-        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
+        NoFont := Canvas.FitFont(DisplayNo(LP, LP."No."), ColumnWidth, Canvas.BigFont() - 8, 28);
+        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, DisplayNo(LP, LP."No."));
         Y += NoFont + 6;
         Zpl += Canvas.Write(X, Y, Canvas.NormalFont() - 2, ColumnWidth, CopyStr(ParentText, 1, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont() - 2)));
         Y += Canvas.Pitch() - 4;
@@ -311,11 +311,11 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         Content.SetRange("LP No.", LP."No.");
         Content.SetFilter("Item No.", '<>%1', '');
         if Content.FindFirst() then begin
-            ItemText := PartNo(Content."Item No.");
+            ItemText := Content."Item No.";
             if Item.Get(Content."Item No.") then
                 ItemText += '  ' + ItemName(Item);
             if Content."Lot No." <> '' then
-                LotText := 'LOT: ' + Content."Lot No.";
+                LotText := LotPrefix() + Content."Lot No.";
             if Content."Expiration Date" <> 0D then
                 LotText += L('   SKT ', '   EXP ') + Format(Content."Expiration Date", 0, '<Day,2>.<Month,2>.<Year4>');
             NetText := StrSubstNo('NET: %1 %2', Qty(Content.Quantity), Unit(Content."Unit of Measure"));
@@ -326,8 +326,8 @@ codeunit 72302 "DOPSWHS LP Label Builder"
 
         Canvas.Init();
         Zpl := Canvas.Frame(L('ÇUVAL', 'SACK'), PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
-        NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
-        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
+        NoFont := Canvas.FitFont(DisplayNo(LP, LP."No."), ColumnWidth, Canvas.BigFont() - 8, 28);
+        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, DisplayNo(LP, LP."No."));
         Y += NoFont + 6;
         Zpl += TextLine(Canvas, X, Y, ColumnWidth, ItemText);
         Zpl += TextLine(Canvas, X, Y, ColumnWidth, LotText);
@@ -411,9 +411,9 @@ codeunit 72302 "DOPSWHS LP Label Builder"
                     ChildCount += 1;
                     if Child.Get(Content."Child LP No.") then begin
                         Child.CalcFields("Total Quantity");
-                        LineText := Content."Child LP No." + ' ' + KindCaption(Child."No.") + ' · ' + Qty(Child."Total Quantity");
+                        LineText := ShortNo(Content."Child LP No.") + ' ' + KindCaption(Child."No.") + ' · ' + Qty(Child."Total Quantity");
                     end else
-                        LineText := Content."Child LP No.";
+                        LineText := ShortNo(Content."Child LP No.");
                     if IncludeContents and (Lines.Count() < MaxLines) then
                         Lines.Add(LineText)
                     else
@@ -428,9 +428,9 @@ codeunit 72302 "DOPSWHS LP Label Builder"
                         else
                             if Uom <> Content."Unit of Measure" then
                                 MixedUom := true;
-                        LineText := PartNo(Content."Item No.");
+                        LineText := Content."Item No.";
                         if Content."Lot No." <> '' then
-                            LineText += ' · Lot ' + Content."Lot No.";
+                            LineText += L(' · Lot ', ' · PTN: ') + Content."Lot No.";
                         if Content."Serial No." <> '' then
                             LineText += ' · SN ' + Content."Serial No.";
                         LineText += ' · ' + Qty(Content.Quantity) + ' ' + Unit(Content."Unit of Measure");
@@ -515,7 +515,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             ItemText := L('KARIŞIK ÜRÜN', 'MIXED ITEMS')
         else
             if FirstItem <> '' then begin
-                ItemText := PartNo(FirstItem);
+                ItemText := FirstItem;
                 if Item.Get(FirstItem) then
                     ItemText += '  ' + ItemName(Item);
             end;
@@ -523,9 +523,9 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             0:
                 LotText := '';
             1:
-                LotText := 'LOT: ' + Lots.Get(1);
+                LotText := LotPrefix() + Lots.Get(1);
             else
-                LotText := StrSubstNo('%1 LOT', Lots.Count());
+                LotText := StrSubstNo(L('%1 LOT', '%1 PTN'), Lots.Count());
         end;
         QtyText := StrSubstNo(L('%1 KUTU', '%1 BOXES'), Boxes);
         if (Total <> 0) and not MixedUom then
@@ -540,11 +540,22 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         exit(Turkish);
     end;
 
-    local procedure PartNo(ItemNo: Text): Text
+    local procedure LotPrefix(): Text
     begin
-        if English then
-            exit('PTN: ' + ItemNo);
-        exit(ItemNo);
+        exit(L('LOT: ', 'PTN: '));
+    end;
+
+    /// <summary>İngilizce etikette "LP000619" yerine "BOX: 000619" / "PALLET: 000443"; QR ve barkod değişmez.</summary>
+    local procedure DisplayNo(var LP: Record "DOPSWHS LP Header"; LpNo: Text): Text
+    var
+        Kind: Text;
+    begin
+        if not English then
+            exit(LpNo);
+        Kind := EnglishText.Kind(KindWord(LP));
+        if Kind in ['', 'LP'] then
+            Kind := 'BOX';
+        exit(Kind + ': ' + EnglishText.NumberOnly(LpNo));
     end;
 
     local procedure ItemName(Item: Record Item): Text
@@ -567,6 +578,13 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         if English then
             exit(EnglishText.Number(Value));
         exit(Format(Value));
+    end;
+
+    local procedure ShortNo(LpNo: Text): Text
+    begin
+        if English then
+            exit(EnglishText.NumberOnly(LpNo));
+        exit(LpNo);
     end;
 
     local procedure KindCaption(LpNo: Code[20]): Text
@@ -605,7 +623,10 @@ codeunit 72302 "DOPSWHS LP Label Builder"
     var
         Footer: Text;
     begin
-        Footer := Format(LP."Built DateTime", 0, '<Day,2>.<Month,2>.<Year4> <Hours24>:<Minutes,2>');
+        if English then
+            Footer := 'REPORTED: ' + EnglishText.LpReportedText(LP."No.")
+        else
+            Footer := Format(LP."Built DateTime", 0, '<Day,2>.<Month,2>.<Year4> <Hours24>:<Minutes,2>');
         if LP."Weight kg" <> 0 then
             Footer += '   ' + Format(LP."Weight kg") + ' kg';
         if (LP."Length cm" <> 0) or (LP."Width cm" <> 0) or (LP."Height cm" <> 0) then
@@ -613,7 +634,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         if LP."Source Document No." <> '' then
             Footer += L('   Belge: ', '   Doc: ') + LP."Source Document No."
         else
-            if LP."Built By User" <> '' then
+            if (LP."Built By User" <> '') and not English then
                 Footer += L('   Oluşturan: ', '   By: ') + LP."Built By User";
         exit(Footer);
     end;

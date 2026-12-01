@@ -134,7 +134,7 @@ internal fun ProductionPostingSheet(
                                 draft = null
                                 quantity = ""
                                 startTime = ""; endTime = ""; runMinutes = ""
-                                onPrint(OutputLot(lot, answer.getDouble("quantityBase"), answer.getString("baseUnitOfMeasure"), answer.getString("postingDate")))
+                                onPrint(OutputLot(lot, answer.getDouble("quantityBase"), answer.getString("baseUnitOfMeasure"), answer.getString("postingDate"), answer.optInt("entryNo")))
                             }
                         }
                     }
@@ -222,10 +222,10 @@ internal fun ProductionPostingSheet(
                 "cancel", "cancel_prepare" -> Button(onClick = { send("cancelOutput") }, enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth()) { Text("İptal Sonucunu Kontrol Et") }
                 "posted" -> {
                     Button(enabled = !busy && !blocked && result != null, modifier = Modifier.fillMaxWidth(), onClick = {
-                        result?.let { onPrint(OutputLot(it.getString("lotNo"), it.getDouble("quantityBase"), it.getString("baseUnitOfMeasure"), it.getString("postingDate"))) }
+                        result?.let { onPrint(OutputLot(it.getString("lotNo"), it.getDouble("quantityBase"), it.getString("baseUnitOfMeasure"), it.getString("postingDate"), it.optInt("entryNo"))) }
                     }) { Text("Bu Çıktının Etiketini Bas") }
                     FilledTonalButton(enabled = !busy && !blocked && result != null, modifier = Modifier.fillMaxWidth(), onClick = {
-                        result?.let { onLp(OutputLot(it.getString("lotNo"), it.getDouble("quantityBase"), it.getString("baseUnitOfMeasure"), it.getString("postingDate"))) }
+                        result?.let { onLp(OutputLot(it.getString("lotNo"), it.getDouble("quantityBase"), it.getString("baseUnitOfMeasure"), it.getString("postingDate"), it.optInt("entryNo"))) }
                     }) { Text("Çıktıyı LP'ye Koy") }
                     OutlinedButton(enabled = !busy && !blocked, modifier = Modifier.fillMaxWidth(), onClick = {
                         if (store.clear()) { onDismiss() } else { blocked = true; status = "HATA: Cihazdaki bildirim kapatılamadı." }

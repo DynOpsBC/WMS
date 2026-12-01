@@ -280,12 +280,31 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
                 Error('Tek seferde en fazla %1 etiket gönderilebilir.', LabelsPerJob());
             if (RowNo = 1) and (ReceiptNo <> '') then
                 SourceDoc := CopyStr(ReceiptNo, 1, MaxStrLen(SourceDoc));
+            if Title = 'PRODUCTION' then
+                DateText := ProductionReported(Row, ItemNo, LotNo, ReceiptNo, DateText);
             Label := BuildReceiptItemZpl(Item, Title, LotNo, SupplierLotNo, QtyText, ReceiptNo, DateText);
             for i := 1 to Copies do
                 Zpl += Label;
             Count += Copies;
         end;
         exit(Zpl);
+    end;
+
+    /// <summary>Etikette çıktının bildirildiği tarih ve saat bulunur; çıktı kaydı bulunamazsa terminalin tarihi kalır.</summary>
+    local procedure ProductionReported(Row: JsonObject; ItemNo: Text; LotNo: Text; OrderNo: Text; DateText: Text): Text
+    var
+        EnglishText: Codeunit "DOPSWHS Label English";
+        Token: JsonToken;
+        EntryNo: Integer;
+        Reported: Text;
+    begin
+        if Row.Get('entryNo', Token) then
+            if Token.IsValue() then
+                if Evaluate(EntryNo, Token.AsValue().AsText(), 9) then;
+        Reported := EnglishText.ReportedText(ItemNo, LotNo, OrderNo, EntryNo);
+        if Reported = '' then
+            Reported := DateText;
+        exit('REPORTED: ' + Reported);
     end;
 
     local procedure RowText(Row: JsonObject; Name: Text; MaxLength: Integer; RowNo: Integer; Required: Boolean): Text
@@ -334,15 +353,18 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         EnglishText: Codeunit "DOPSWHS Label English";
         English: Boolean;
         PartText: Text;
+        LotCaption: Text;
         NameText: Text;
     begin
-        // DKC (1 Ara 2026): üretimden çıkan etiket İngilizce ve ürün no "PTN:" ile yazılır.
+        // DKC (1 Ara 2026): üretimden çıkan etiket İngilizce ve lot "PTN:" ile yazılır.
         // QR ve barkod değişmez; terminal aynı etiketi okur.
         English := Title = 'PRODUCTION';
+        LotCaption := 'LOT: ';
+        if English then
+            LotCaption := 'PTN: ';
         PartText := Item."No.";
         NameText := Item.Description;
         if English then begin
-            PartText := 'PTN: ' + Item."No.";
             NameText := EnglishText.Description(Item);
             QtyText := EnglishText.Quantity(QtyText);
         end;
@@ -367,7 +389,7 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
             Y += Canvas.NormalFont() + 6;
         end;
         if LotNo <> '' then begin
-            Zpl += Canvas.Write(X, Y, TextFont, ColumnWidth, CopyStr('LOT: ' + LotNo, 1, Canvas.MaxChars(ColumnWidth, TextFont)));
+            Zpl += Canvas.Write(X, Y, TextFont, ColumnWidth, CopyStr(LotCaption + LotNo, 1, Canvas.MaxChars(ColumnWidth, TextFont)));
             Y += TextFont + 6;
         end;
         Zpl += Canvas.Write(X, Y, QtyFont, ColumnWidth, CopyStr(QtyText, 1, Canvas.MaxChars(ColumnWidth, QtyFont)));
@@ -604,6 +626,7 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         Title: Text;
         PartText: Text;
         QrCaption: Text;
+        NoText: Text;
     begin
         Title := 'MADDE TANIMLAMA ETİKETİ';
         PartText := LPLine."Item No.";
@@ -619,15 +642,20 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         if EnglishText.IsProductionLp(LP."No.") then begin
             Title := 'ITEM LABEL';
             QrCaption := '';
-            PartText := 'PTN: ' + LPLine."Item No.";
             if Item."No." <> '' then
                 DescriptionText := EnglishText.Description(Item);
             TotalText := StrSubstNo('TOTAL: %1 %2', EnglishText.Number(TotalQuantity), EnglishText.Uom(LPLine."Unit of Measure"));
             PalletText := StrSubstNo('%1 QTY: %2 %3', EnglishText.Kind(LabelBuilder.KindWord(LP)), EnglishText.Number(LPLine.Quantity), EnglishText.Uom(LPLine."Unit of Measure"));
         end;
         if LPLine."Lot No." <> '' then
-            LotText := 'LOT: ' + LPLine."Lot No.";
+            if QrCaption = '' then
+                LotText := 'PTN: ' + LPLine."Lot No."
+            else
+                LotText := 'LOT: ' + LPLine."Lot No.";
 
+        NoText := LP."No.";
+        if QrCaption = '' then
+            NoText := EnglishText.Kind(LabelBuilder.KindWord(LP)) + ': ' + EnglishText.NumberOnly(LP."No.");
         QrData := LP."No.";
         if QrData = '' then
             QrData := LPLine."Lot No.";
@@ -635,7 +663,7 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
             QrData := LPLine."Item No.";
 
         Canvas.Init();
-        Zpl := Canvas.Frame(Title, LP."No.", QrData, QrCaption, X, ColumnWidth, Y);
+        Zpl := Canvas.Frame(Title, NoText, QrData, QrCaption, X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(PartText, ColumnWidth, Canvas.BigFont() - 8, 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, PartText);
         Y += NoFont + 6;

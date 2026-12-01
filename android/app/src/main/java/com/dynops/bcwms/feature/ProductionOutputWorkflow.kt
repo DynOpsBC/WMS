@@ -88,6 +88,14 @@ internal fun productionOutputMatches(line: JSONObject, query: String): Boolean {
     return listOf("prodOrderNo", "itemNo", "description").any { line.optString(it).contains(q, ignoreCase = true) }
 }
 
+/** Hangi çıktının etiketi: BC bildirim tarih ve saatini bu hareketten alır. Eski BC alanı yok sayar. */
+internal fun withOutputEntry(rowsJson: String, entryNo: Int): String {
+    if (entryNo <= 0) return rowsJson
+    val rows = org.json.JSONArray(rowsJson)
+    for (i in 0 until rows.length()) rows.getJSONObject(i).put("entryNo", entryNo)
+    return rows.toString()
+}
+
 /** Tek ürün için etiket satırı: [copies] adet, her etikette [qtyPerLabel]. */
 internal fun productionLabelRows(
     itemNo: String,
