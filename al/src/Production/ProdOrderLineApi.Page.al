@@ -56,6 +56,21 @@ page 72233 "DOPSWHS Prod Order Line API"
         Ref.SetTable(Rec);
         Rec.FilterGroup(0);
     end;
+    trigger OnFindRecord(Which: Text): Boolean
+    begin
+        // Liste sunucuda süzülür: eski terminal sürümü de gönderilmeyen emri göremez.
+        // Tek emir sorgusu ve bağlı eylemler süzülmez; açık anlamlı hata dönebilsin.
+        if not SendFilterApplied then begin
+            SendFilterApplied := true;
+            if (Rec.GetFilter("Prod. Order No.") = '') and (Rec.GetFilter(Status) = Format(Rec.Status::Released)) and TerminalSend.IsRequired() then begin
+                Rec.FilterGroup(2);
+                Rec.SetRange("DOPSWHS Sent to Terminal", true);
+                Rec.FilterGroup(0);
+            end;
+        end;
+        exit(Rec.Find(Which));
+    end;
+
     trigger OnAfterGetRecord()
     var
         Item: Record Item;
@@ -139,6 +154,7 @@ page 72233 "DOPSWHS Prod Order Line API"
         OutputTimesRequired: Boolean;
         TerminalSendRequired: Boolean;
         SentToTerminal: Boolean;
+        SendFilterApplied: Boolean;
         LotRequired: Boolean;
         SerialRequired: Boolean;
         ExpirationRequired: Boolean;
