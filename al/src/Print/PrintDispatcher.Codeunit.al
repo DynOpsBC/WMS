@@ -206,7 +206,7 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         if Printer.Get(PrinterId) then
             if Printer.Format <> Printer.Format::ZPL then
                 Error('Üretim etiketleri için ZPL etiket yazıcısı seçin.');
-        Zpl := BuildDocumentItemLabels(RowsJson, 'ÜRETİM', Count, SourceDoc);
+        Zpl := BuildDocumentItemLabels(RowsJson, 'PRODUCTION', Count, SourceDoc);
         EnqueueZpl(SourceDoc, Zpl, PrinterId, 1, Enum::"DOPSWHS IWX Report Usage"::Item, 'Production item labels');
         exit(Count);
     end;
@@ -331,7 +331,21 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         TextFont: Integer;
         QtyFont: Integer;
         QrData: Text;
+        EnglishText: Codeunit "DOPSWHS Label English";
+        English: Boolean;
+        PartText: Text;
+        NameText: Text;
     begin
+        // DKC (1 Ara 2026): üretimden çıkan etiket İngilizce ve ürün no "PTN:" ile yazılır.
+        // QR ve barkod değişmez; terminal aynı etiketi okur.
+        English := Title = 'PRODUCTION';
+        PartText := Item."No.";
+        NameText := Item.Description;
+        if English then begin
+            PartText := 'PTN: ' + Item."No.";
+            NameText := EnglishText.Description(Item);
+            QtyText := EnglishText.Quantity(QtyText);
+        end;
         // DKÇ (18 Kas 2026): mal kabul etiketi kenarlardan taşıyordu; tasarım
         // etiketin %90'ına çizilir ve ortalanır.
         Canvas.InitScaled(ReceiptLabelScalePercent());
@@ -343,11 +357,11 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         Zpl := Canvas.Frame(Title, DateText, QrData, '', 34, X, ColumnWidth, Y);
         TextFont := Canvas.NormalFont() + 4;
         QtyFont := Canvas.QtyFont();
-        NoFont := Canvas.FitFontMeasured(Item."No.", ColumnWidth, Canvas.ItemNoFont(), Canvas.SmallFont());
-        NoWidth := Canvas.FitFontMeasured(Item."No.", ColumnWidth, NoFont, 10);
-        Zpl += Canvas.WriteSized(X, Y, NoFont, NoWidth, ColumnWidth, Item."No.");
+        NoFont := Canvas.FitFontMeasured(PartText, ColumnWidth, Canvas.ItemNoFont(), Canvas.SmallFont());
+        NoWidth := Canvas.FitFontMeasured(PartText, ColumnWidth, NoFont, 10);
+        Zpl += Canvas.WriteSized(X, Y, NoFont, NoWidth, ColumnWidth, PartText);
         Y += NoFont + 6;
-        Canvas.WrapText(Item.Description, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont()), 1, Lines);
+        Canvas.WrapText(NameText, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont()), 1, Lines);
         foreach Line in Lines do begin
             Zpl += Canvas.Write(X, Y, Canvas.NormalFont(), ColumnWidth, Line);
             Y += Canvas.NormalFont() + 6;
@@ -362,7 +376,10 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         if SupplierLotNo <> '' then begin
             if Info <> '' then
                 Info += '  ';
-            Info += 'TED. LOT: ' + SupplierLotNo;
+            if English then
+                Info += 'SUPPLIER LOT: ' + SupplierLotNo
+            else
+                Info += 'TED. LOT: ' + SupplierLotNo;
         end;
         if Info <> '' then begin
             Zpl += Canvas.Write(X, Y, Canvas.SmallFont(), ColumnWidth, CopyStr(Info, 1, Canvas.MaxChars(ColumnWidth, Canvas.SmallFont())));
@@ -583,7 +600,12 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         Y: Integer;
         NoFont: Integer;
         Bars: Integer;
+        EnglishText: Codeunit "DOPSWHS Label English";
+        Title: Text;
+        PartText: Text;
     begin
+        Title := 'MADDE TANIMLAMA ETİKETİ';
+        PartText := LPLine."Item No.";
         if Item.Get(LPLine."Item No.") then
             DescriptionText := Item.Description;
         TotalQuantity := LPLine."Source Document Quantity";
@@ -592,6 +614,14 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
 
         TotalText := StrSubstNo('TOPLAM MAL KABUL: %1 %2', TotalQuantity, LPLine."Unit of Measure");
         PalletText := StrSubstNo('%1 MİKTARI: %2 %3', LabelBuilder.KindWord(LP), LPLine.Quantity, LPLine."Unit of Measure");
+        if EnglishText.IsProductionLp(LP."No.") then begin
+            Title := 'ITEM LABEL';
+            PartText := 'PTN: ' + LPLine."Item No.";
+            if Item."No." <> '' then
+                DescriptionText := EnglishText.Description(Item);
+            TotalText := StrSubstNo('TOTAL: %1 %2', EnglishText.Number(TotalQuantity), EnglishText.Uom(LPLine."Unit of Measure"));
+            PalletText := StrSubstNo('%1 QTY: %2 %3', EnglishText.Kind(LabelBuilder.KindWord(LP)), EnglishText.Number(LPLine.Quantity), EnglishText.Uom(LPLine."Unit of Measure"));
+        end;
         if LPLine."Lot No." <> '' then
             LotText := 'LOT: ' + LPLine."Lot No.";
 
@@ -602,9 +632,9 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
             QrData := LPLine."Item No.";
 
         Canvas.Init();
-        Zpl := Canvas.Frame('MADDE TANIMLAMA ETİKETİ', LP."No.", QrData, 'QR = LP NO', X, ColumnWidth, Y);
-        NoFont := Canvas.FitFont(LPLine."Item No.", ColumnWidth, Canvas.BigFont() - 8, 28);
-        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LPLine."Item No.");
+        Zpl := Canvas.Frame(Title, LP."No.", QrData, 'QR = LP NO', X, ColumnWidth, Y);
+        NoFont := Canvas.FitFont(PartText, ColumnWidth, Canvas.BigFont() - 8, 28);
+        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, PartText);
         Y += NoFont + 6;
         Canvas.WrapText(DescriptionText, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont()), 1, Lines);
         if Lines.Count() > 0 then begin

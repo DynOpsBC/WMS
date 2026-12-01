@@ -17,11 +17,16 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         tabledata "DOPSWHS LP Template" = R,
         tabledata Item = R;
 
+    var
+        EnglishText: Codeunit "DOPSWHS Label English";
+        English: Boolean;
+
     procedure BuildZpl(var LP: Record "DOPSWHS LP Header"): Text
     var
         Template: Record "DOPSWHS LP Template";
         Design: Enum "DOPSWHS LP Label Design";
     begin
+        English := EnglishText.IsProductionLp(LP."No.");
         ResolveTemplate(LP, Template);
         Design := ResolveDesign(Template);
         case Design of
@@ -168,10 +173,10 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             repeat
                 LineCount += 1;
                 if LineCount = 1 then begin
-                    ItemText := Content."Item No.";
+                    ItemText := PartNo(Content."Item No.");
                     if Item.Get(Content."Item No.") then
-                        ItemText += '  ' + Item.Description;
-                    QtyText := StrSubstNo('MİKTAR: %1 %2', Content.Quantity, Content."Unit of Measure");
+                        ItemText += '  ' + ItemName(Item);
+                    QtyText := StrSubstNo(L('MİKTAR: %1 %2', 'QTY: %1 %2'), Qty(Content.Quantity), Unit(Content."Unit of Measure"));
                     if Content."Lot No." <> '' then
                         LotText := 'LOT: ' + Content."Lot No.";
                 end;
@@ -179,19 +184,21 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             if LineCount > 1 then begin
                 if LotText <> '' then
                     LotText += '   ';
-                LotText += StrSubstNo('+%1 DİĞER SATIR', LineCount - 1);
+                LotText += StrSubstNo(L('+%1 DİĞER SATIR', '+%1 MORE LINES'), LineCount - 1);
             end;
         end else
             // DKC (26 Kas 2026): kutuları üstüne konmuş palet boş değildir.
             if not ChildBoxSummary(LP, ItemText, LotText, QtyText) then
-                QtyText := 'BOŞ TAŞIYICI';
+                QtyText := L('BOŞ TAŞIYICI', 'EMPTY CARRIER');
 
         Canvas.Init();
         Kind := KindWord(LP);
+        if English then
+            Kind := EnglishText.Kind(Kind);
         if Kind = 'LP' then
-            Kind := 'LP ETİKETİ'
+            Kind := L('LP ETİKETİ', 'LP LABEL')
         else
-            Kind += ' / LP ETİKETİ';
+            Kind += L(' / LP ETİKETİ', ' / LP LABEL');
         Zpl := Canvas.Frame(Kind, PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont(), 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
@@ -222,7 +229,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
     begin
         Canvas.Init();
         CollectContent(LP, Canvas.MaxContentLines(), Template."Label Includes Contents", Lines, TotalsText);
-        Zpl := Canvas.Frame('PALET', PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
+        Zpl := Canvas.Frame(L('PALET', 'PALLET'), PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
         Y += NoFont + 6;
@@ -237,13 +244,13 @@ codeunit 72302 "DOPSWHS LP Label Builder"
     /// <summary>Carton: LP number, the pallet it sits on, contents/summary, Code128, QR.</summary>
     local procedure BuildCartonZpl(var LP: Record "DOPSWHS LP Header"; Template: Record "DOPSWHS LP Template"): Text
     begin
-        exit(BuildInnerContainerZpl(LP, Template, 'KOLİ', 'PALET'));
+        exit(BuildInnerContainerZpl(LP, Template, L('KOLİ', 'CARTON'), L('PALET', 'PALLET')));
     end;
 
     /// <summary>Box: like the carton but names the carton/pallet it belongs to.</summary>
     local procedure BuildBoxZpl(var LP: Record "DOPSWHS LP Header"; Template: Record "DOPSWHS LP Template"): Text
     begin
-        exit(BuildInnerContainerZpl(LP, Template, 'KUTU', 'ÜST KAP'));
+        exit(BuildInnerContainerZpl(LP, Template, L('KUTU', 'BOX'), L('ÜST KAP', 'PARENT')));
     end;
 
     local procedure BuildInnerContainerZpl(var LP: Record "DOPSWHS LP Header"; Template: Record "DOPSWHS LP Template"; Title: Text; ParentCaption: Text): Text
@@ -302,21 +309,21 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         Content.SetRange("LP No.", LP."No.");
         Content.SetFilter("Item No.", '<>%1', '');
         if Content.FindFirst() then begin
-            ItemText := Content."Item No.";
+            ItemText := PartNo(Content."Item No.");
             if Item.Get(Content."Item No.") then
-                ItemText += '  ' + Item.Description;
+                ItemText += '  ' + ItemName(Item);
             if Content."Lot No." <> '' then
                 LotText := 'LOT: ' + Content."Lot No.";
             if Content."Expiration Date" <> 0D then
-                LotText += '   SKT ' + Format(Content."Expiration Date", 0, '<Day,2>.<Month,2>.<Year4>');
-            NetText := StrSubstNo('NET: %1 %2', Content.Quantity, Content."Unit of Measure");
+                LotText += L('   SKT ', '   EXP ') + Format(Content."Expiration Date", 0, '<Day,2>.<Month,2>.<Year4>');
+            NetText := StrSubstNo('NET: %1 %2', Qty(Content.Quantity), Unit(Content."Unit of Measure"));
             if Content.Count() > 1 then
-                NetText += StrSubstNo('  (+%1 satır)', Content.Count() - 1);
+                NetText += StrSubstNo(L('  (+%1 satır)', '  (+%1 lines)'), Content.Count() - 1);
         end else
-            NetText := 'BOŞ ÇUVAL';
+            NetText := L('BOŞ ÇUVAL', 'EMPTY SACK');
 
         Canvas.Init();
-        Zpl := Canvas.Frame('ÇUVAL', PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
+        Zpl := Canvas.Frame(L('ÇUVAL', 'SACK'), PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
         Y += NoFont + 6;
@@ -402,7 +409,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
                     ChildCount += 1;
                     if Child.Get(Content."Child LP No.") then begin
                         Child.CalcFields("Total Quantity");
-                        LineText := Content."Child LP No." + ' ' + ContainerKindCaption(Child."No.") + ' · ' + Format(Child."Total Quantity");
+                        LineText := Content."Child LP No." + ' ' + KindCaption(Child."No.") + ' · ' + Qty(Child."Total Quantity");
                     end else
                         LineText := Content."Child LP No.";
                     if IncludeContents and (Lines.Count() < MaxLines) then
@@ -419,12 +426,12 @@ codeunit 72302 "DOPSWHS LP Label Builder"
                         else
                             if Uom <> Content."Unit of Measure" then
                                 MixedUom := true;
-                        LineText := Content."Item No.";
+                        LineText := PartNo(Content."Item No.");
                         if Content."Lot No." <> '' then
                             LineText += ' · Lot ' + Content."Lot No.";
                         if Content."Serial No." <> '' then
                             LineText += ' · SN ' + Content."Serial No.";
-                        LineText += ' · ' + Format(Content.Quantity) + ' ' + Content."Unit of Measure";
+                        LineText += ' · ' + Qty(Content.Quantity) + ' ' + Unit(Content."Unit of Measure");
                         if IncludeContents and (Lines.Count() < MaxLines) then
                             Lines.Add(LineText)
                         else
@@ -433,7 +440,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
                     end;
             until Content.Next() = 0;
         if Hidden > 0 then
-            Lines.Add(StrSubstNo('+%1 satır daha', Hidden));
+            Lines.Add(StrSubstNo(L('+%1 satır daha', '+%1 more lines'), Hidden));
 
         if (ItemCount = 0) and (ChildCount = 0) then begin
             if ChildBoxSummary(LP, SummaryItem, SummaryLot, TotalsText) then begin
@@ -444,17 +451,17 @@ codeunit 72302 "DOPSWHS LP Label Builder"
                         Lines.Add(SummaryLot);
                 end;
             end else
-                TotalsText := 'BOŞ TAŞIYICI';
+                TotalsText := L('BOŞ TAŞIYICI', 'EMPTY CARRIER');
         end else begin
             if ChildCount > 0 then
-                TotalsText := StrSubstNo('%1 KAP', ChildCount);
+                TotalsText := StrSubstNo(L('%1 KAP', '%1 CONTAINERS'), ChildCount);
             if ItemCount > 0 then begin
                 if TotalsText <> '' then
                     TotalsText += ' · ';
                 if MixedUom then
-                    TotalsText += StrSubstNo('%1 ÜRÜN SATIRI', ItemCount)
+                    TotalsText += StrSubstNo(L('%1 ÜRÜN SATIRI', '%1 ITEM LINES'), ItemCount)
                 else
-                    TotalsText += StrSubstNo('%1 ÜRÜN · %2 %3', ItemCount, TotalQty, Uom);
+                    TotalsText += StrSubstNo(L('%1 ÜRÜN · %2 %3', '%1 ITEM · %2 %3'), ItemCount, Qty(TotalQty), Unit(Uom));
             end;
         end;
         if LP."Weight kg" <> 0 then
@@ -503,12 +510,12 @@ codeunit 72302 "DOPSWHS LP Label Builder"
                 until Line.Next() = 0;
         until Child.Next() = 0;
         if MixedItem then
-            ItemText := 'KARIŞIK ÜRÜN'
+            ItemText := L('KARIŞIK ÜRÜN', 'MIXED ITEMS')
         else
             if FirstItem <> '' then begin
-                ItemText := FirstItem;
+                ItemText := PartNo(FirstItem);
                 if Item.Get(FirstItem) then
-                    ItemText += '  ' + Item.Description;
+                    ItemText += '  ' + ItemName(Item);
             end;
         case Lots.Count() of
             0:
@@ -518,17 +525,60 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             else
                 LotText := StrSubstNo('%1 LOT', Lots.Count());
         end;
-        QtyText := StrSubstNo('%1 KUTU', Boxes);
+        QtyText := StrSubstNo(L('%1 KUTU', '%1 BOXES'), Boxes);
         if (Total <> 0) and not MixedUom then
-            QtyText += StrSubstNo(' · %1 %2', Total, Uom);
+            QtyText += StrSubstNo(' · %1 %2', Qty(Total), Unit(Uom));
         exit(true);
+    end;
+
+    local procedure L(Turkish: Text; EnglishValue: Text): Text
+    begin
+        if English then
+            exit(EnglishValue);
+        exit(Turkish);
+    end;
+
+    local procedure PartNo(ItemNo: Text): Text
+    begin
+        if English then
+            exit('PTN: ' + ItemNo);
+        exit(ItemNo);
+    end;
+
+    local procedure ItemName(Item: Record Item): Text
+    begin
+        if English then
+            exit(EnglishText.Description(Item));
+        exit(Item.Description);
+    end;
+
+    local procedure Unit(UomCode: Text): Text
+    begin
+        if English then
+            exit(EnglishText.Uom(UomCode));
+        exit(UomCode);
+    end;
+
+    local procedure Qty(Value: Decimal): Text
+    begin
+        // İngilizce etikette sayı oturum diline göre değişmesin: 21,600.5
+        if English then
+            exit(EnglishText.Number(Value));
+        exit(Format(Value));
+    end;
+
+    local procedure KindCaption(LpNo: Code[20]): Text
+    begin
+        if English then
+            exit(EnglishText.Kind(ContainerKindCaption(LpNo)));
+        exit(ContainerKindCaption(LpNo));
     end;
 
     local procedure ParentKindSuffix(ParentLpNo: Code[20]): Text
     var
         Kind: Text;
     begin
-        Kind := ContainerKindCaption(ParentLpNo);
+        Kind := KindCaption(ParentLpNo);
         if Kind = '' then
             exit('');
         exit(' (' + Kind + ')');
@@ -559,10 +609,10 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         if (LP."Length cm" <> 0) or (LP."Width cm" <> 0) or (LP."Height cm" <> 0) then
             Footer += '   ' + Format(LP."Length cm") + 'x' + Format(LP."Width cm") + 'x' + Format(LP."Height cm") + ' cm';
         if LP."Source Document No." <> '' then
-            Footer += '   Belge: ' + LP."Source Document No."
+            Footer += L('   Belge: ', '   Doc: ') + LP."Source Document No."
         else
             if LP."Built By User" <> '' then
-                Footer += '   Oluşturan: ' + LP."Built By User";
+                Footer += L('   Oluşturan: ', '   By: ') + LP."Built By User";
         exit(Footer);
     end;
 }
