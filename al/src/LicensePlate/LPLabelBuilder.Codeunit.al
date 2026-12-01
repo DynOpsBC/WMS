@@ -205,8 +205,10 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         Y += NoFont + 6;
         Zpl += TextLine(Canvas, X, Y, ColumnWidth, ItemText);
         Zpl += TextLine(Canvas, X, Y, ColumnWidth, LotText);
-        Zpl += Canvas.Write(X, Y, Canvas.QtyFont(), ColumnWidth, CopyStr(QtyText, 1, Canvas.MaxChars(ColumnWidth, Canvas.QtyFont())));
-        Y += Canvas.QtyFont() + 8;
+        // Miktar ve birim kesilmesin: sığmazsa yazı küçülür.
+        NoFont := Canvas.FitFont(QtyText, ColumnWidth, Canvas.QtyFont(), Canvas.SmallFont());
+        Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, CopyStr(QtyText, 1, Canvas.MaxChars(ColumnWidth, NoFont)));
+        Y += NoFont + 8;
         Zpl += Barcode(Canvas, LP, X, Y, ColumnWidth);
         Zpl += Canvas.FooterLine(X, ColumnWidth, FooterText(LP));
         exit(Zpl + Canvas.Finish());
