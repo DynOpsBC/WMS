@@ -42,6 +42,12 @@ codeunit 72305 "DOPSWHS Operator Context"
         exit(CurrentCode);
     end;
 
+    [TryFunction]
+    procedure TryStamp(var Zpl: Text)
+    begin
+        Zpl := Stamp(Zpl);
+    end;
+
     /// <summary>Her etiketin (^XA..^XZ) sağ alt köşesine ters renkli kod kutusu ekler.</summary>
     procedure Stamp(Zpl: Text): Text
     var

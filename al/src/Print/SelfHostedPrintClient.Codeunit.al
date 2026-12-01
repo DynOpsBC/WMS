@@ -87,7 +87,10 @@ codeunit 72081 "DOPSWHS Self-Host Print Client"
             end;
             Clear(TempBlob);
             TempBlob.CreateOutStream(BufferOutStream, TextEncoding::UTF8);
-            BufferOutStream.WriteText(OperatorContext.Stamp(Zpl));
+            // Köşe kodu çizilemezse etiket yine basılır; baskı bundan durmaz.
+            if not OperatorContext.TryStamp(Zpl) then
+                ClearLastError();
+            BufferOutStream.WriteText(Zpl);
         end;
         if not TempBlob.HasValue() then
             Error('The print payload is empty.');
