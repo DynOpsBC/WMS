@@ -603,9 +603,11 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         EnglishText: Codeunit "DOPSWHS Label English";
         Title: Text;
         PartText: Text;
+        QrCaption: Text;
     begin
         Title := 'MADDE TANIMLAMA ETİKETİ';
         PartText := LPLine."Item No.";
+        QrCaption := 'QR = LP NO';
         if Item.Get(LPLine."Item No.") then
             DescriptionText := Item.Description;
         TotalQuantity := LPLine."Source Document Quantity";
@@ -616,6 +618,7 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         PalletText := StrSubstNo('%1 MİKTARI: %2 %3', LabelBuilder.KindWord(LP), LPLine.Quantity, LPLine."Unit of Measure");
         if EnglishText.IsProductionLp(LP."No.") then begin
             Title := 'ITEM LABEL';
+            QrCaption := '';
             PartText := 'PTN: ' + LPLine."Item No.";
             if Item."No." <> '' then
                 DescriptionText := EnglishText.Description(Item);
@@ -632,7 +635,7 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
             QrData := LPLine."Item No.";
 
         Canvas.Init();
-        Zpl := Canvas.Frame(Title, LP."No.", QrData, 'QR = LP NO', X, ColumnWidth, Y);
+        Zpl := Canvas.Frame(Title, LP."No.", QrData, QrCaption, X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(PartText, ColumnWidth, Canvas.BigFont() - 8, 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, PartText);
         Y += NoFont + 6;

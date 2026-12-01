@@ -196,10 +196,10 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         if English then
             Kind := EnglishText.Kind(Kind);
         if Kind = 'LP' then
-            Kind := L('LP ETİKETİ', 'LP LABEL')
+            Kind := L('LP ETİKETİ', 'LABEL')
         else
-            Kind += L(' / LP ETİKETİ', ' / LP LABEL');
-        Zpl := Canvas.Frame(Kind, PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
+            Kind += L(' / LP ETİKETİ', '');
+        Zpl := Canvas.Frame(Kind, PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont(), 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
         Y += NoFont + 6;
@@ -231,7 +231,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
     begin
         Canvas.Init();
         CollectContent(LP, Canvas.MaxContentLines(), Template."Label Includes Contents", Lines, TotalsText);
-        Zpl := Canvas.Frame(L('PALET', 'PALLET'), PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
+        Zpl := Canvas.Frame(L('PALET', 'PALLET'), PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
         Y += NoFont + 6;
@@ -279,7 +279,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
         else
             ParentText := ParentCaption + ': —';
 
-        Zpl := Canvas.Frame(Title, PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
+        Zpl := Canvas.Frame(Title, PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
         Y += NoFont + 6;
@@ -325,7 +325,7 @@ codeunit 72302 "DOPSWHS LP Label Builder"
             NetText := L('BOŞ ÇUVAL', 'EMPTY SACK');
 
         Canvas.Init();
-        Zpl := Canvas.Frame(L('ÇUVAL', 'SACK'), PlaceText(LP), LP."No.", 'QR = LP NO', X, ColumnWidth, Y);
+        Zpl := Canvas.Frame(L('ÇUVAL', 'SACK'), PlaceText(LP), LP."No.", L('QR = LP NO', ''), X, ColumnWidth, Y);
         NoFont := Canvas.FitFont(LP."No.", ColumnWidth, Canvas.BigFont() - 8, 28);
         Zpl += Canvas.Write(X, Y, NoFont, ColumnWidth, LP."No.");
         Y += NoFont + 6;
