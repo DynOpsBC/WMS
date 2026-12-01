@@ -8,5 +8,6 @@ enum 72304 "DOPSWHS Activity Log Source"
     value(4; Button) { Caption = 'Tuş'; }
     value(5; Label) { Caption = 'Etiket baskısı'; }
     value(6; ShopFloor) { Caption = 'ShopFloor'; }
+    value(7; ProductionOrder) { Caption = 'Üretim emri'; }
     value(3; LP) { Caption = 'LP hareketi'; }
 }

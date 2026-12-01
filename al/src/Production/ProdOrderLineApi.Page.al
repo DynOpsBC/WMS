@@ -39,6 +39,8 @@ page 72233 "DOPSWHS Prod Order Line API"
                 field(workDate; WorkDate()) { }
                 field(dueDate; Rec."Due Date") { Caption = 'dueDate'; }
                 field(outputTimesRequired; OutputTimesRequired) { Caption = 'outputTimesRequired'; }
+                field(terminalSendRequired; TerminalSendRequired) { Caption = 'terminalSendRequired'; }
+                field(sentToTerminal; SentToTerminal) { Caption = 'sentToTerminal'; }
             }
         }
     }
@@ -63,6 +65,9 @@ page 72233 "DOPSWHS Prod Order Line API"
         Clear(SerialRequired);
         Clear(ExpirationRequired);
         OutputTimesRequired := OutputTimes.IsRequired();
+        TerminalSendRequired := TerminalSend.IsRequired();
+        // Biten emirler ayara bağlı değildir.
+        SentToTerminal := (Rec.Status = Rec.Status::Finished) or TerminalSend.IsSent(Rec."Prod. Order No.");
         if Item.Get(Rec."Item No.") then
             if (Item."Item Tracking Code" <> '') and Tracking.Get(Item."Item Tracking Code") then begin
                 LotRequired := Tracking."Lot Specific Tracking" or Tracking."Lot Pos. Adjmt. Inb. Tracking";
@@ -130,7 +135,10 @@ page 72233 "DOPSWHS Prod Order Line API"
     end;
     var
         OutputTimes: Codeunit "DOPSWHS Output Times";
+        TerminalSend: Codeunit "DOPSWHS Terminal Send";
         OutputTimesRequired: Boolean;
+        TerminalSendRequired: Boolean;
+        SentToTerminal: Boolean;
         LotRequired: Boolean;
         SerialRequired: Boolean;
         ExpirationRequired: Boolean;

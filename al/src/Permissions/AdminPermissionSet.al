@@ -108,6 +108,7 @@ permissionset 72094 "DOPSWHS-ADMIN"
         page "DOPSWHS Activity Log API" = X,
         page "DOPSWHS Activity Log Batch API" = X,
         codeunit "DOPSWHS Output Times" = X,
+        codeunit "DOPSWHS Terminal Send" = X,
         page "DOPSWHS Short Pick Reason List" = X,
         page "DOPSWHS Sync Conflict List" = X,
         page "DOPSWHS Pick Queue" = X,

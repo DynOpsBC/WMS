@@ -386,6 +386,11 @@ table 72000 "DOPSWHS Setup"
             Caption = 'Üretim Çıktısında Süre Zorunlu';
             DataClassification = CustomerContent;
         }
+        field(641; "Terminal Send Required"; Boolean)
+        {
+            Caption = 'Üretim Emri Terminale Gönderilmeli', Locked = true;
+            DataClassification = CustomerContent;
+        }
         field(480; "Allow Edition Change"; Boolean)
         {
             // Escape hatch for the edition guard: an admin ticks this before

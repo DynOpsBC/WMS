@@ -90,6 +90,11 @@ page 72061 "DOPSWHS Setup"
                     ApplicationArea = All;
                     ToolTip = 'Açıksa üretim çıktısı başlangıç saati, bitiş saati ve (rotalı emirde) çalışma süresi girilmeden kaydedilmez; alanlar boş gelir. Çıktı günlüğü, terminal ve ShopFloor dahil bütün kayıt yolları için geçerlidir. Otomatik (geri/ileri) çıktı, iptal kayıtları ve fason operasyon hariçtir.';
                 }
+                field("Terminal Send Required"; Rec."Terminal Send Required")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açıksa terminalin Üretim Çıktısı ekranında yalnız "Terminale Gönder" ile gönderilen serbest bırakılmış emirler listelenir; gönderilmeyen emre terminalden çıktı kaydedilmez. Açmadan önce devam eden emirleri gönderin. Toplama ve ShopFloor etkilenmez.', Locked = true;
+                }
                 field("LP Scan Required"; Rec."LP Scan Required")
                 {
                     ApplicationArea = All;

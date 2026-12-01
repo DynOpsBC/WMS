@@ -95,6 +95,24 @@ codeunit 72304 "DOPSWHS Activity Log Recorder"
         InsertLog(Log);
     end;
 
+    /// <summary>Üretim emrinin terminale gönderilmesi ya da geri alınması.</summary>
+    internal procedure LogTerminalSend(ProdOrder: Record "Production Order"; Sent: Boolean)
+    var
+        Log: Record "DOPSWHS Activity Log";
+    begin
+        Log.Source := Log.Source::ProductionOrder;
+        if Sent then
+            Log."Action" := 'Terminale gönderildi'
+        else
+            Log."Action" := 'Terminalden geri alındı';
+        Log."Document No." := ProdOrder."No.";
+        if ProdOrder."Source Type" = ProdOrder."Source Type"::Item then
+            Log."Item No." := ProdOrder."Source No.";
+        Log.Quantity := ProdOrder.Quantity;
+        Log."BC Location Code" := ProdOrder."Location Code";
+        InsertLog(Log);
+    end;
+
     [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Local User", 'R')]
     local procedure OperatorUser(OpCode: Code[6]): Code[20]
     var
