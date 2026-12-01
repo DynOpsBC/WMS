@@ -35,6 +35,32 @@ codeunit 72307 "DOPSWHS Terminal Send"
             Error('Bu emir terminale gönderilmedi: %1', ProdOrderNo);
     end;
 
+    /// <summary>
+    /// BC düğmesi: seçimdeki emirler gönderilir. Seçimin tamamı zaten gönderilmişse
+    /// onayla geri alınır; karışık seçimde gönderilmiş emirler yerinde kalır.
+    /// </summary>
+    procedure SendOrRecall(var Selected: Record "Production Order")
+    begin
+        if AllSent(Selected) then begin
+            if not Confirm('Seçilen %1 emir zaten terminale gönderilmiş. Terminalden geri alınsın mı?', false, Selected.Count()) then
+                exit;
+            Message('%1 emir terminalden geri alındı.', Recall(Selected));
+            exit;
+        end;
+        Message('%1 emir terminale gönderildi.', Send(Selected));
+    end;
+
+    procedure AllSent(var Selected: Record "Production Order"): Boolean
+    begin
+        if not Selected.FindSet() then
+            exit(false);
+        repeat
+            if not Selected."DOPSWHS Sent to Terminal" then
+                exit(false);
+        until Selected.Next() = 0;
+        exit(true);
+    end;
+
     procedure Send(var ProdOrder: Record "Production Order"): Integer
     begin
         exit(SetSent(ProdOrder, true));

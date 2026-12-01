@@ -18,19 +18,17 @@ pageextension 72326 "DOPSWHS Prod Order List Ext" extends "Released Production O
             {
                 ApplicationArea = All;
                 Caption = 'Terminale Gönder', Locked = true;
-                ToolTip = 'Seçilen emirler el terminalinde Üretim Çıktısı ekranında görünür.', Locked = true;
+                ToolTip = 'Seçilen emirler el terminalinde Üretim Çıktısı ekranında görünür. Hepsi zaten gönderilmişse onayla geri alınır.', Locked = true;
                 Image = SendTo;
 
                 trigger OnAction()
                 var
                     Selected: Record "Production Order";
                     TerminalSend: Codeunit "DOPSWHS Terminal Send";
-                    Changed: Integer;
                 begin
                     CurrPage.SetSelectionFilter(Selected);
-                    Changed := TerminalSend.Send(Selected);
+                    TerminalSend.SendOrRecall(Selected);
                     CurrPage.Update(false);
-                    Message('%1 emir terminale gönderildi.', Changed);
                 end;
             }
             action("DOPSWHS Terminal Recall")
