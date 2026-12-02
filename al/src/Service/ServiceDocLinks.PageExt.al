@@ -21,6 +21,43 @@ pageextension 72122 "DOPSWHS Svc Order Card" extends "Service Order"
                     ShowAllocations(Rec."No.");
                 end;
             }
+            field("DOPSWHS Planned Technician"; Rec."DOPSWHS Planned Technician")
+            {
+                ApplicationArea = DOPSWHSService;
+                Importance = Promoted;
+                Visible = AssignmentOn;
+                ToolTip = 'The technician who will do this job. Every service item of the order, also the ones you add later, is planned for him and shows on his terminal. Clear the field to take the plan off.';
+
+                trigger OnLookup(var Text: Text): Boolean
+                var
+                    Tech: Record "DOPSWHS Service Technician";
+                begin
+                    Tech.SetRange(Active, true);
+                    if Page.RunModal(Page::"DOPSWHS Service Technicians", Tech) <> Action::LookupOK then
+                        exit(false);
+                    Text := Tech."Resource No.";
+                    exit(true);
+                end;
+
+                trigger OnValidate()
+                begin
+                    CurrPage.Update(true);
+                end;
+            }
+            field(DOPSWHSPlannedTechName; PlannedTechName)
+            {
+                ApplicationArea = DOPSWHSService;
+                Caption = 'Planned Technician Name';
+                Editable = false;
+                Visible = AssignmentOn;
+                ToolTip = 'The name of the planned technician.';
+            }
+            field("DOPSWHS Planned Date"; Rec."DOPSWHS Planned Date")
+            {
+                ApplicationArea = DOPSWHSService;
+                Visible = AssignmentOn;
+                ToolTip = 'The day the technician is planned for. Empty means today.';
+            }
             field("DOPSWHS Sales Order No."; Rec."DOPSWHS Sales Order No.")
             {
                 ApplicationArea = DOPSWHSService;
@@ -92,17 +129,24 @@ pageextension 72122 "DOPSWHS Svc Order Card" extends "Service Order"
     trigger OnOpenPage()
     var
         ServiceLog: Codeunit "DOPSWHS Service Log";
+        Setup: Record "DOPSWHS Service Setup";
     begin
         ServiceOn := ServiceLog.IsServiceEnabled();
+        AssignmentOn := ServiceOn and Setup.Get('') and Setup."Use Assignment";
     end;
 
     trigger OnAfterGetCurrRecord()
     var
         ServiceLog: Codeunit "DOPSWHS Service Log";
+        Res: Record Resource;
     begin
         // Warehouse-only customers run the same build: nothing is read for them.
         if ServiceOn then
             TechnicianNames := ServiceLog.TechnicianNames(Rec."No.");
+        Clear(PlannedTechName);
+        if AssignmentOn and (Rec."DOPSWHS Planned Technician" <> '') then
+            if Res.Get(Rec."DOPSWHS Planned Technician") then
+                PlannedTechName := Res.Name;
     end;
 
     local procedure ShowAllocations(OrderNo: Code[20])
@@ -116,7 +160,9 @@ pageextension 72122 "DOPSWHS Svc Order Card" extends "Service Order"
 
     var
         TechnicianNames: Text;
+        PlannedTechName: Text;
         ServiceOn: Boolean;
+        AssignmentOn: Boolean;
 }
 
 pageextension 72123 "DOPSWHS Svc Order List" extends "Service Orders"

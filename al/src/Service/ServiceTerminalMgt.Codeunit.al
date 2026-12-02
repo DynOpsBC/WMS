@@ -165,6 +165,111 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         exit(Planning.SuggestJson(OrderNo, ItemLine."Line No."));
     end;
 
+    /// <summary>
+    /// Planned technician picked on the service order card. Every service item line that has not
+    /// been started is planned for him on the planned date (today if empty). Clearing the field
+    /// takes the plan made from the card off the lines that have not been started.
+    /// </summary>
+    procedure PlanFromHeader(var Header: Record "Service Header"; PreviousResourceNo: Code[20])
+    var
+        ItemLine: Record "Service Item Line";
+        Allocation: Record "Service Order Allocation";
+    begin
+        if Header."No." = '' then
+            exit;
+        AssertAssignmentOn();
+        AssertDispatcher();
+        ItemLine.SetRange("Document Type", Header."Document Type");
+        ItemLine.SetRange("Document No.", Header."No.");
+        ItemLine.SetRange("Starting Date", 0D);
+        if not ItemLine.FindSet() then
+            exit;
+        repeat
+            if Header."DOPSWHS Planned Technician" <> '' then
+                PlanHeaderLine(Header, ItemLine."Line No.")
+            else
+                if PreviousResourceNo <> '' then begin
+                    FilterAllocations(Allocation, Header."No.", ItemLine."Line No.", PreviousResourceNo);
+                    Allocation.SetRange(Status, Allocation.Status::Active);
+                    Allocation.SetRange("Service Started", false);
+                    Allocation.SetFilter("Allocated Hours", '>0');
+                    if not Allocation.IsEmpty() then
+                        UnassignTechnician(Header."No.", ItemLine."Line No.");
+                end;
+        until ItemLine.Next() = 0;
+    end;
+
+    /// <summary>A service item line added to an order whose card names a technician is planned for him.</summary>
+    procedure PlanNewItemLine(ItemLine: Record "Service Item Line")
+    var
+        Header: Record "Service Header";
+        Setup: Record "DOPSWHS Service Setup";
+        Allocation: Record "Service Order Allocation";
+    begin
+        if ItemLine.IsTemporary() or (ItemLine."Document Type" <> ItemLine."Document Type"::Order) or (ItemLine."Line No." = 0) then
+            exit;
+        if ItemLine."Starting Date" <> 0D then
+            exit;
+        if not Header.Get(ItemLine."Document Type", ItemLine."Document No.") then
+            exit;
+        if Header."DOPSWHS Planned Technician" = '' then
+            exit;
+        if not Setup.Get('') or not Setup."Use Assignment" then
+            exit;
+        FilterAllocations(Allocation, Header."No.", ItemLine."Line No.", '');
+        Allocation.SetRange(Status, Allocation.Status::Active);
+        Allocation.SetFilter("Resource No.", '<>%1', '');
+        if not Allocation.IsEmpty() then
+            exit;
+        PlanHeaderLine(Header, ItemLine."Line No.");
+    end;
+
+    local procedure PlanHeaderLine(Header: Record "Service Header"; SILineNo: Integer)
+    var
+        PlanDate: Date;
+    begin
+        PlanDate := Header."DOPSWHS Planned Date";
+        if PlanDate = 0D then
+            PlanDate := LocalToday();
+        PlanResource(Header."No.", SILineNo, Header."DOPSWHS Planned Technician", PlanDate, 1);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Service Item Line", 'OnAfterInsertEvent', '', false, false)]
+    local procedure PlanOnItemLineInsert(var Rec: Record "Service Item Line"; RunTrigger: Boolean)
+    begin
+        PlanNewItemLine(Rec);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Service Item Line", 'OnAfterModifyEvent', '', false, false)]
+    local procedure PlanOnItemLineModify(var Rec: Record "Service Item Line"; var xRec: Record "Service Item Line"; RunTrigger: Boolean)
+    begin
+        // The office fills the service item after the empty line was inserted; the plan then
+        // carries the equipment it is for.
+        if Rec."Service Item No." <> xRec."Service Item No." then
+            RefreshPlannedItem(Rec)
+        else
+            PlanNewItemLine(Rec);
+    end;
+
+    local procedure RefreshPlannedItem(ItemLine: Record "Service Item Line")
+    var
+        Allocation: Record "Service Order Allocation";
+    begin
+        if ItemLine.IsTemporary() or (ItemLine."Document Type" <> ItemLine."Document Type"::Order) then
+            exit;
+        FilterAllocations(Allocation, ItemLine."Document No.", ItemLine."Line No.", '');
+        Allocation.SetRange(Status, Allocation.Status::Active);
+        if Allocation.FindSet(true) then
+            repeat
+                Allocation."Service Item No." := ItemLine."Service Item No.";
+                Allocation."Service Item Description" := ItemLine.Description;
+                Allocation."Service Item Serial No." := ItemLine."Serial No.";
+                Allocation.Modify();
+            until Allocation.Next() = 0
+        else
+            PlanNewItemLine(ItemLine);
+    end;
+
     procedure AssertAssignmentOn()
     var
         Setup: Record "DOPSWHS Service Setup";
@@ -950,6 +1055,8 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         if Line.FindSet(true) then
             repeat
                 if Line.Type <> Line.Type::" " then begin
+                    if Line.Type = Line.Type::Item then
+                        AssignLotsFifo(Line);
                     Line.Validate("Qty. to Ship", Line."Outstanding Quantity");
                     if Consume then
                         Line.Validate("Qty. to Consume", Line."Outstanding Quantity")
@@ -965,6 +1072,105 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         ServiceLog.Add(OrderNo, 0, Enum::"DOPSWHS Service Log Type"::Posted, StrSubstNo(PostedLogTxt, Header."Last Shipping No."));
         CustomerNotify.Notify(OrderNo, Enum::"DOPSWHS Service Log Type"::Posted);
         exit(Header."Last Shipping No.");
+    end;
+
+    /// <summary>
+    /// Ayıkband (2 Ara 2026): technicians do not pick a lot on site. When the item is lot tracked
+    /// and the line carries no tracking yet, the oldest lots in stock at the line's location are
+    /// assigned for the outstanding quantity, the same way the office would in Item Tracking Lines.
+    /// </summary>
+    local procedure AssignLotsFifo(Line: Record "Service Line")
+    var
+        Item: Record Item;
+        Tracking: Record "Item Tracking Code";
+        Existing: Record "Reservation Entry";
+        Entry: Record "Item Ledger Entry";
+        TempReservEntry: Record "Reservation Entry" temporary;
+        CreateReservEntry: Codeunit "Create Reserv. Entry";
+        Needed: Decimal;
+        Free: Decimal;
+        Take: Decimal;
+        Lots: Text;
+        Done: List of [Code[50]];
+    begin
+        if Line."Outstanding Qty. (Base)" <= 0 then
+            exit;
+        if not Item.Get(Line."No.") or (Item."Item Tracking Code" = '') then
+            exit;
+        if not Tracking.Get(Item."Item Tracking Code") or not Tracking."Lot Specific Tracking" then
+            exit;
+        if Tracking."SN Specific Tracking" then
+            Error(SerialTrackedErr, Line."No.");
+        Existing.SetRange("Source Type", Database::"Service Line");
+        Existing.SetRange("Source Subtype", Line."Document Type".AsInteger());
+        Existing.SetRange("Source ID", Line."Document No.");
+        Existing.SetRange("Source Ref. No.", Line."Line No.");
+        Existing.SetFilter("Lot No.", '<>%1', '');
+        if not Existing.IsEmpty() then
+            exit;
+        Needed := Line."Outstanding Qty. (Base)";
+        Entry.SetCurrentKey("Item No.", Open, "Variant Code", Positive, "Location Code");
+        Entry.SetRange("Item No.", Line."No.");
+        Entry.SetRange(Open, true);
+        Entry.SetRange("Variant Code", Line."Variant Code");
+        Entry.SetRange(Positive, true);
+        Entry.SetRange("Location Code", Line."Location Code");
+        Entry.SetFilter("Lot No.", '<>%1', '');
+        if Entry.FindSet() then
+            repeat
+                if not Done.Contains(Entry."Lot No.") then begin
+                    Done.Add(Entry."Lot No.");
+                    Free := LotFreeQty(Line, Entry."Lot No.");
+                end else
+                    Free := 0;
+                if Free > 0 then begin
+                    Take := MinValue(Free, Needed);
+                    Clear(TempReservEntry);
+                    TempReservEntry."Lot No." := Entry."Lot No.";
+                    CreateReservEntry.CreateReservEntryFor(
+                        Database::"Service Line", Line."Document Type".AsInteger(), Line."Document No.", '', 0,
+                        Line."Line No.", Line."Qty. per Unit of Measure",
+                        Round(Take / Line."Qty. per Unit of Measure", 0.00001), Take, TempReservEntry);
+                    CreateReservEntry.CreateEntry(
+                        Line."No.", Line."Variant Code", Line."Location Code", Line.Description, 0D,
+                        Line."Posting Date", 0, Enum::"Reservation Status"::Surplus);
+                    Needed -= Take;
+                    Lots := JoinText(Lots, StrSubstNo('%1: %2', Entry."Lot No.", NumText(Take)));
+                end;
+            until (Entry.Next() = 0) or (Needed <= 0);
+        if Needed > 0 then
+            Error(LotStockErr, Line."No.", Line."Location Code", NumText(Line."Outstanding Qty. (Base)"), NumText(Line."Outstanding Qty. (Base)" - Needed));
+        ServiceLog.Add(Line."Document No.", Line."Service Item Line No.", Enum::"DOPSWHS Service Log Type"::Part,
+            StrSubstNo(LotLogTxt, Line."No.", Lots));
+    end;
+
+    /// <summary>Lot stock at the line's location less what other documents already hold of it.</summary>
+    local procedure LotFreeQty(Line: Record "Service Line"; LotNo: Code[50]): Decimal
+    var
+        Entry: Record "Item Ledger Entry";
+        Reserved: Record "Reservation Entry";
+    begin
+        Entry.SetRange("Item No.", Line."No.");
+        Entry.SetRange("Variant Code", Line."Variant Code");
+        Entry.SetRange("Location Code", Line."Location Code");
+        Entry.SetRange("Lot No.", LotNo);
+        Entry.SetRange(Open, true);
+        Entry.SetRange(Positive, true);
+        Entry.CalcSums("Remaining Quantity");
+        Reserved.SetRange("Item No.", Line."No.");
+        Reserved.SetRange("Variant Code", Line."Variant Code");
+        Reserved.SetRange("Location Code", Line."Location Code");
+        Reserved.SetRange("Lot No.", LotNo);
+        Reserved.SetRange(Positive, false);
+        Reserved.CalcSums("Quantity (Base)");
+        exit(Entry."Remaining Quantity" + Reserved."Quantity (Base)");
+    end;
+
+    local procedure MinValue(A: Decimal; B: Decimal): Decimal
+    begin
+        if A < B then
+            exit(A);
+        exit(B);
     end;
 
     procedure ElapsedHours(StartDate: Date; StartTime: Time; Rounding: Decimal): Decimal
@@ -1284,6 +1490,9 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         ServiceLog: Codeunit "DOPSWHS Service Log";
         CustomerNotify: Codeunit "DOPSWHS Service Notification";
         ServiceSla: Codeunit "DOPSWHS Service SLA";
+        SerialTrackedErr: Label '%1 seri numarası takipli; seri numarasını Business Central''de servis satırının ürün izleme satırlarına girin.', Comment = '%1 = Madde no';
+        LotStockErr: Label '%1 için %2 konumunda yeterli lotlu stok yok: gereken %3, lotlu stok %4.', Comment = '%1 = Madde, %2 = Konum, %3 = Gereken, %4 = Bulunan';
+        LotLogTxt: Label 'Lot otomatik seçildi (%1): %2', Comment = '%1 = Madde, %2 = Lot ve miktar listesi';
         AssignmentOffErr: Label 'Teknisyen ataması kapalı. Servis Terminali Kurulumu''nda "Teknisyen Ataması Kullan" seçeneğini açın.';
         AssignedToOtherErr: Label 'Bu iş %1 için planlanmış. Atamayı servis yöneticisi değiştirebilir.', Comment = '%1 = Teknisyen adı';
         NotAssignedErr: Label '%1 servis siparişinde kaldırılacak bir atama yok.', Comment = '%1 = Servis siparişi numarası';

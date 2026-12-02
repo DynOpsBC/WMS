@@ -27,6 +27,36 @@ tableextension 72121 "DOPSWHS Svc Header Sales Order" extends "Service Header"
             DataClassification = CustomerContent;
             Editable = false;
         }
+        // Ayıkband (2 Ara 2026): the office picks the technician while it opens the order. Every
+        // service item line of the order, also the ones added later, is planned for him.
+        field(72103; "DOPSWHS Planned Technician"; Code[20])
+        {
+            Caption = 'Planned Technician';
+            DataClassification = CustomerContent;
+            TableRelation = "DOPSWHS Service Technician"."Resource No." where(Active = const(true));
+            ValidateTableRelation = false;
+
+            trigger OnValidate()
+            var
+                ServiceMgt: Codeunit "DOPSWHS Service Terminal Mgt";
+            begin
+                if "Document Type" = "Document Type"::Order then
+                    ServiceMgt.PlanFromHeader(Rec, xRec."DOPSWHS Planned Technician");
+            end;
+        }
+        field(72104; "DOPSWHS Planned Date"; Date)
+        {
+            Caption = 'Planned Date';
+            DataClassification = CustomerContent;
+
+            trigger OnValidate()
+            var
+                ServiceMgt: Codeunit "DOPSWHS Service Terminal Mgt";
+            begin
+                if ("Document Type" = "Document Type"::Order) and ("DOPSWHS Planned Technician" <> '') then
+                    ServiceMgt.PlanFromHeader(Rec, "DOPSWHS Planned Technician");
+            end;
+        }
     }
 }
 
