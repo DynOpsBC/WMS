@@ -556,9 +556,7 @@ fun ServiceModule() {
                     }
                     val progress = serviceProgressText(serviceTimeText(selected?.optString("startingTime").orEmpty()).takeIf { hasDate("startingDate") }.orEmpty(),
                         serviceTimeText(selected?.optString("finishingTime").orEmpty()).takeIf { hasDate("finishingDate") }.orEmpty(),
-                        serviceFinishSummary(selected?.optString("faultAreaText").orEmpty().ifBlank { selected?.optString("faultAreaCode").orEmpty() },
-                            selected?.optString("symptomText").orEmpty().ifBlank { selected?.optString("symptomCode").orEmpty() },
-                            selected?.optString("resolutionText").orEmpty().ifBlank { selected?.optString("resolutionCode").orEmpty() }),
+                        "", // arıza ve yapılan iş aşağıdaki "Çalışma sayfası" kartında
                         if(onHold) selected?.optString("repairStatusText").orEmpty() else "")
                     if(progress.isNotBlank()) Text(progress, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when(step) {
@@ -619,24 +617,56 @@ fun ServiceModule() {
                 }
             }
 
-            // ---- 3. What has been entered so far.
-            if(lines.isNotEmpty()) {
-                sectionTitle("Parça ve işçilik")
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            // ---- 3. The worksheet of the job: what was found, what was done, parts and labor.
+            // Ayıkband (2 Ara 2026): "Parça ve işçilik" listesi yerine BC'deki çalışma sayfasının karşılığı tek kart.
+            val faultArea = selected?.optString("faultAreaText").orEmpty().ifBlank { selected?.optString("faultAreaCode").orEmpty() }
+            val symptom = selected?.optString("symptomText").orEmpty().ifBlank { selected?.optString("symptomCode").orEmpty() }
+            val resolution = selected?.optString("resolutionText").orEmpty().ifBlank { selected?.optString("resolutionCode").orEmpty() }
+            val hasFault = listOf(faultArea, symptom, resolution).any { it.isNotBlank() }
+            if(lines.isNotEmpty() || hasFault) {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    Column {
-                        lines.forEachIndexed { index, line ->
-                            val shipped = line.optDouble("quantityShipped", 0.0)
-                            if(index > 0) HorizontalDivider()
-                            Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = {
-                                if(!busy && detailReady && shipped == 0.0 && line.optDouble("quantityConsumed", 0.0) == 0.0) deleteLine = line
-                            }).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(line.optString("description"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(serviceLineTypeLabel(line.optString("type")) + if(shipped > 0) " · kaydedildi" else "",
-                                        style = MaterialTheme.typography.labelSmall, color = if(shipped > 0) status.success else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(top = 14.dp)) {
+                        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Çalışma sayfası", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            val repair = selected?.optString("repairStatusText").orEmpty()
+                            val repairColor = when { step >= 2 -> status.success; onHold -> status.warning; else -> MaterialTheme.colorScheme.primary }
+                            if(repair.isNotBlank()) InfoPill(repair, repairColor.copy(alpha = 0.12f), repairColor)
+                        }
+                        @Composable fun fact(label: String, value: String, modifier: Modifier) {
+                            Column(modifier) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(value.ifBlank { "—" }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if(hasFault) {
+                            Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                fact("Arıza yeri", faultArea, Modifier.weight(1f))
+                                fact("Sorun", symptom, Modifier.weight(1f))
+                            }
+                            if(resolution.isNotBlank()) fact("Yapılan iş", resolution, Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        serviceWorksheetGroups(lines).forEach { group ->
+                            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(group.title.uppercase(java.util.Locale("tr")), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                Text(group.total, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            group.lines.forEachIndexed { index, line ->
+                                val shipped = line.optDouble("quantityShipped", 0.0)
+                                if(index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                                Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = {
+                                    if(!busy && detailReady && shipped == 0.0 && line.optDouble("quantityConsumed", 0.0) == 0.0) deleteLine = line
+                                }).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(line.optString("description"), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if(shipped > 0) Text("kaydedildi", style = MaterialTheme.typography.labelSmall, color = status.success)
+                                    }
+                                    Text("${serviceQtyText(line.optDouble("quantity", 0.0))} ${line.optString("unitOfMeasureCode")}",
+                                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                 }
-                                Text("${serviceQtyText(line.optDouble("quantity", 0.0))} ${line.optString("unitOfMeasureCode")}", fontWeight = FontWeight.Bold)
                             }
                         }
                     }

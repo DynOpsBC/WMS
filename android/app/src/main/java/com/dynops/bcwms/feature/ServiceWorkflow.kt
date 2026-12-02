@@ -47,6 +47,27 @@ fun serviceCommentTypeLabel(value: String): String = when(serviceEnumName(value)
 fun serviceLineTypeLabel(value: String): String = when(serviceEnumName(value)) {
     "Item" -> "Parça"; "Resource" -> "İşçilik"; "Cost" -> "Masraf"; "G/L Account" -> "Hesap"; else -> serviceEnumName(value)
 }
+/** One block of the job's worksheet (parts, labor or the rest) with the short total of its header. */
+data class ServiceLineGroup(val title: String, val total: String, val lines: List<JSONObject>)
+
+/**
+ * Worksheet lines in the order the office reads them: parts, labor, then anything else.
+ * Parts are counted ("2 kalem"); labor is summed when every line uses the same unit ("2,5 SAAT").
+ */
+fun serviceWorksheetGroups(lines: List<JSONObject>): List<ServiceLineGroup> {
+    fun type(line: JSONObject) = serviceEnumName(line.optString("type"))
+    val parts = lines.filter { type(it) == "Item" }
+    val labor = lines.filter { type(it) == "Resource" }
+    val other = lines.filter { type(it) != "Item" && type(it) != "Resource" }
+    val laborUnits = labor.map { it.optString("unitOfMeasureCode").trim() }.distinct()
+    val laborTotal = if (laborUnits.size == 1) "${serviceQtyText(labor.sumOf { it.optDouble("quantity", 0.0) })} ${laborUnits[0]}".trim()
+        else "${labor.size} satır"
+    return listOfNotNull(
+        if (parts.isEmpty()) null else ServiceLineGroup("Parça", "${parts.size} kalem", parts),
+        if (labor.isEmpty()) null else ServiceLineGroup("İşçilik", laborTotal, labor),
+        if (other.isEmpty()) null else ServiceLineGroup("Diğer", "${other.size} satır", other),
+    )
+}
 /** "0001-01-01" is BC's blank date. */
 fun serviceDateText(value: String): String =
     if (value.isBlank() || value.startsWith("0001-01-01")) "" else runCatching {

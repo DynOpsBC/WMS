@@ -201,4 +201,13 @@ class ServiceFieldFeaturesTest {
         assertEquals(41.0082, json.getDouble("latitude"), 0.0); assertEquals(28.9784, json.getDouble("longitude"), 0.0)
         assertEquals(12.0, json.getDouble("accuracyMeters"), 0.0)
     }
+    @Test fun `worksheet groups parts first then labor with a total for each`() {
+        fun line(type: String, qty: Double, unit: String) = JSONObject().put("type", type).put("quantity", qty).put("unitOfMeasureCode", unit)
+        val groups = serviceWorksheetGroups(listOf(line("Resource", 2.0, "SAAT"), line("Item", 2.5, "METRE"), line("Resource", 0.5, "SAAT"), line("Cost", 1.0, "")))
+        assertEquals(listOf("Parça", "İşçilik", "Diğer"), groups.map { it.title })
+        assertEquals(listOf("1 kalem", "2,5 SAAT", "1 satır"), groups.map { it.total })
+        assertEquals(listOf(1, 2, 1), groups.map { it.lines.size })
+        assertEquals("2 satır", serviceWorksheetGroups(listOf(line("Resource", 1.0, "SAAT"), line("Resource", 30.0, "DK"))).single().total)
+        assertTrue(serviceWorksheetGroups(emptyList()).isEmpty())
+    }
 }
