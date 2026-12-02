@@ -28,6 +28,8 @@ page 72325 "DOPSWHS Terminal API"
                 field(labelPrinterCode; Rec."Label Printer Code") { }
                 field(documentPrinterCode; Rec."Document Printer Code") { }
                 field(showsProductionOrders; Rec."Shows Production Orders") { }
+                field(name; Rec.Name) { }
+                field(place; Rec.Place) { }
                 field(productionTerminalsInUse; ProductionTerminalsInUse) { Editable = false; }
             }
         }

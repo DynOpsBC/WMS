@@ -5,6 +5,7 @@ pageextension 72326 "DOPSWHS Prod Order List Ext" extends "Released Production O
         addafter(Description)
         {
             field("DOPSWHS Sent to Terminal"; Rec."DOPSWHS Sent to Terminal") { ApplicationArea = All; ToolTip = 'Emrin el terminaline gönderilip gönderilmediği.', Locked = true; }
+            field("DOPSWHS Sent Terminal"; SentTerminalText) { ApplicationArea = All; Caption = 'Gönderilen Terminal', Locked = true; Editable = false; ToolTip = 'Emrin hangi üretim terminaline gönderildiği. Hepsi: bütün üretim terminalleri.', Locked = true; }
             field("DOPSWHS Sent At"; Rec."DOPSWHS Sent At") { ApplicationArea = All; ToolTip = 'Emrin terminale ne zaman gönderildiği.', Locked = true; }
             field("DOPSWHS Sent By"; Rec."DOPSWHS Sent By") { ApplicationArea = All; ToolTip = 'Emri terminale kimin gönderdiği.', Locked = true; }
         }
@@ -18,7 +19,7 @@ pageextension 72326 "DOPSWHS Prod Order List Ext" extends "Released Production O
             {
                 ApplicationArea = All;
                 Caption = 'Terminale Gönder', Locked = true;
-                ToolTip = 'Seçilen emirler el terminalinde Üretim Çıktısı ekranında görünür. Hepsi zaten gönderilmişse onayla geri alınır.', Locked = true;
+                ToolTip = 'Seçilen emirler el terminalinde Üretim Çıktısı ekranında görünür. Birden fazla üretim terminali varsa hangi terminale gönderileceği sorulur; emir yalnız o terminalde görünür, yeniden gönderince terminal değişir.', Locked = true;
                 Image = SendTo;
 
                 trigger OnAction()
@@ -57,4 +58,14 @@ pageextension 72326 "DOPSWHS Prod Order List Ext" extends "Released Production O
             actionref("DOPSWHS Terminal Recall Ref"; "DOPSWHS Terminal Recall") { }
         }
     }
+
+    trigger OnAfterGetRecord()
+    var
+        TerminalSend: Codeunit "DOPSWHS Terminal Send";
+    begin
+        SentTerminalText := TerminalSend.TargetText(Rec);
+    end;
+
+    var
+        SentTerminalText: Text;
 }

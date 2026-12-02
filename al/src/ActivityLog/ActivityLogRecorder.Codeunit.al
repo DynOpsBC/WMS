@@ -110,6 +110,11 @@ codeunit 72304 "DOPSWHS Activity Log Recorder"
             Log."Item No." := ProdOrder."Source No.";
         Log.Quantity := ProdOrder.Quantity;
         Log."BC Location Code" := ProdOrder."Location Code";
+        if Sent then
+            if ProdOrder."DOPSWHS Sent Terminal" <> '' then
+                Log.Details := CopyStr('Hedef terminal=' + ProdOrder."DOPSWHS Sent Terminal", 1, MaxStrLen(Log.Details))
+            else
+                Log.Details := 'Hedef terminal=hepsi';
         InsertLog(Log);
     end;
 
