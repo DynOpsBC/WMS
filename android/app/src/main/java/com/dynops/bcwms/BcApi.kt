@@ -1182,10 +1182,26 @@ object BcApi {
      */
     suspend fun discoverEnvironments(token: String, preferredEnvironments: List<String> = emptyList()): List<EnvCompanies> = withContext(Dispatchers.IO) {
         val tenant = tenantIdFromJwt(token) ?: FALLBACK_TENANT
-        if (preferredEnvironments.isEmpty()) KNOWN_ENVIRONMENTS.mapNotNull { env -> probeEnvironment(tenant, env, token) }
-        else (preferredEnvironments + KNOWN_ENVIRONMENTS).distinctBy { it.lowercase() }
+        // Kitoko (2 Ara 2026): PreProd_Sandbox listede yoktu; sabit adlar yerine kiracının
+        // gerçek ortam listesi okunur. Servis yanıt vermezse eski sabit adlarla devam edilir.
+        val listed = runCatching { tenantEnvironmentNames(token) }.getOrDefault(emptyList())
+        (preferredEnvironments + listed + KNOWN_ENVIRONMENTS).filter { it.isNotBlank() }.distinctBy { it.lowercase() }
             .map { env -> async { probeEnvironment(tenant, env, token) } }.awaitAll().filterNotNull()
     }
+
+    /** Kullanıcının erişebildiği Business Central ortamlarının adları (BC ortam servisi). */
+    suspend fun tenantEnvironmentNames(token: String): List<String> = withContext(Dispatchers.IO) {
+        val r = httpGet("https://api.businesscentral.dynamics.com/environments/v1.1", token)
+        if (!r.ok) return@withContext emptyList()
+        environmentNamesFromList(r.body, BuildConfig.BC_ALLOW_PRODUCTION)
+    }
+
+    internal fun environmentNamesFromList(body: String, allowProduction: Boolean): List<String> =
+        parseValueArray(body).filter { it.optString("applicationFamily", "BusinessCentral").equals("BusinessCentral", true) }
+            .filter { allowProduction || !it.optString("type").equals("production", true) }
+            .map { it.optString("name").trim() }.filter { it.isNotBlank() }
+            // Sandboxes first, production last: a test device should not land on production by default.
+            .sortedBy { it.equals("Production", true) }
 
     /** Tek bir ortamı yoklar; şirket dönerse EnvCompanies, yoksa null.
      *  Otomatik keşif ortamı bulamazsa kullanıcının elle girdiği ortam adı için. */
