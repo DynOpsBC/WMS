@@ -156,6 +156,18 @@ page 72190 "DOPS Svc Seed API"
         exit(Seeder.RenameOrder(orderNo, description));
     end;
 
+    /// <summary>
+    /// Office flow of 2 Dec 2026: opens a service order the way the card does (insert, customer,
+    /// planned technician, then service item lines filled after insert) and reports the plans.
+    /// </summary>
+    [ServiceEnabled]
+    procedure officeOrder(customerNo: Code[20]; serviceItemNo: Code[20]; secondServiceItemNo: Code[20]; resourceNo: Code[20]; plannedDate: Date; description: Text): Text
+    var
+        Seeder: Codeunit "DOPS Svc Seeder";
+    begin
+        exit(Seeder.OfficeOrder(customerNo, serviceItemNo, secondServiceItemNo, resourceNo, plannedDate, description));
+    end;
+
     /// <summary>Office side of a van replenishment: posts the shipment of the transfer order.</summary>
     [ServiceEnabled]
     procedure shipVanReplenishment(documentNo: Code[20]): Text
@@ -217,6 +229,55 @@ codeunit 72191 "DOPS Svc Seeder"
 
     var
         Log: TextBuilder;
+
+    procedure OfficeOrder(CustomerNo: Code[20]; ServiceItemNo: Code[20]; SecondServiceItemNo: Code[20]; ResourceNo: Code[20]; PlannedDate: Date; Description: Text): Text
+    var
+        EnvInfo: Codeunit "Environment Information";
+        Header: Record "Service Header";
+        Allocation: Record "Service Order Allocation";
+        Result: TextBuilder;
+    begin
+        if not EnvInfo.IsSandbox() then
+            Error('Yalnız sandbox.');
+        Header.Init();
+        Header."Document Type" := Header."Document Type"::Order;
+        Header.Insert(true);
+        Header.Validate("Customer No.", CustomerNo);
+        Header.Validate(Description, CopyStr(Description, 1, MaxStrLen(Header.Description)));
+        Header.Validate("DOPSWHS Planned Date", PlannedDate);
+        Header.Validate("DOPSWHS Planned Technician", ResourceNo);
+        Header.Modify(true);
+        AddOfficeItemLine(Header, ServiceItemNo);
+        if SecondServiceItemNo <> '' then
+            AddOfficeItemLine(Header, SecondServiceItemNo);
+        Result.Append(Header."No.");
+        Allocation.SetRange("Document Type", Allocation."Document Type"::Order);
+        Allocation.SetRange("Document No.", Header."No.");
+        if Allocation.FindSet() then
+            repeat
+                Result.Append(StrSubstNo(' | satir %1 madde %2 kaynak %3 tarih %4 saat %5 durum %6', Allocation."Service Item Line No.",
+                    Allocation."Service Item No.", Allocation."Resource No.", Allocation."Allocation Date", Allocation."Allocated Hours", Allocation.Status));
+            until Allocation.Next() = 0;
+        exit(Result.ToText());
+    end;
+
+    local procedure AddOfficeItemLine(Header: Record "Service Header"; ServiceItemNo: Code[20])
+    var
+        ItemLine: Record "Service Item Line";
+        Last: Record "Service Item Line";
+    begin
+        Last.SetRange("Document Type", Header."Document Type");
+        Last.SetRange("Document No.", Header."No.");
+        ItemLine.Init();
+        ItemLine."Document Type" := Header."Document Type";
+        ItemLine."Document No." := Header."No.";
+        ItemLine."Line No." := 10000;
+        if Last.FindLast() then
+            ItemLine."Line No." := Last."Line No." + 10000;
+        ItemLine.Insert(true);
+        ItemLine.Validate("Service Item No.", ServiceItemNo);
+        ItemLine.Modify(true);
+    end;
 
     procedure Seed(): Text
     var

@@ -892,18 +892,19 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         CurrentTechnician(Tech);
         Setup.GetSetup();
         Header.Get(Header."Document Type"::Order, OrderNo);
+        // The terminal sends no location: the van comes first, then the service warehouse. A lot
+        // tracked part that the van does not carry is taken from the first location that has it.
         if LocationCode = '' then
-            LocationCode := Tech."Van Location Code";
-        if LocationCode = '' then
-            LocationCode := Setup."Default Location Code";
-        if LocationCode = '' then
-            LocationCode := Header."Location Code";
+            LocationCode := FirstLocationWithLotStock(ItemNo, Qty, Tech."Van Location Code", Setup."Default Location Code", Header."Location Code");
         NewLine(Line, OrderNo);
         Line.Validate(Type, Line.Type::Item);
         Line.Validate("No.", ItemNo);
         Line.Validate("Service Item Line No.", ItemLine."Line No.");
         Line.Validate("Location Code", LocationCode);
         Line.Validate(Quantity, Qty);
+        // Ayıkband (2 Ara 2026): a lot tracked part must be in stock where it is taken from;
+        // otherwise posting fails after İşi Bitir, when the line can no longer be changed on site.
+        CheckLotStock(Line);
         Line.Modify(true);
         ServiceLog.Add(OrderNo, ItemLine."Line No.", Enum::"DOPSWHS Service Log Type"::Part,
             StrSubstNo(PartLogTxt, Line."No.", Line.Description, NumText(Line.Quantity), Line."Unit of Measure Code"));
@@ -1142,6 +1143,82 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
             Error(LotStockErr, Line."No.", Line."Location Code", NumText(Line."Outstanding Qty. (Base)"), NumText(Line."Outstanding Qty. (Base)" - Needed));
         ServiceLog.Add(Line."Document No.", Line."Service Item Line No.", Enum::"DOPSWHS Service Log Type"::Part,
             StrSubstNo(LotLogTxt, Line."No.", Lots));
+    end;
+
+    local procedure FirstLocationWithLotStock(ItemNo: Code[20]; Qty: Decimal; Van: Code[10]; Default: Code[10]; OrderLocation: Code[10]): Code[10]
+    var
+        Item: Record Item;
+        Tracking: Record "Item Tracking Code";
+        Candidates: List of [Code[10]];
+        Candidate: Code[10];
+        First: Code[10];
+    begin
+        if Van <> '' then
+            Candidates.Add(Van);
+        if (Default <> '') and not Candidates.Contains(Default) then
+            Candidates.Add(Default);
+        if (OrderLocation <> '') and not Candidates.Contains(OrderLocation) then
+            Candidates.Add(OrderLocation);
+        if Candidates.Count() = 0 then
+            exit('');
+        First := Candidates.Get(1);
+        if not Item.Get(ItemNo) or (Item."Item Tracking Code" = '') then
+            exit(First);
+        if not Tracking.Get(Item."Item Tracking Code") or not Tracking."Lot Specific Tracking" then
+            exit(First);
+        foreach Candidate in Candidates do
+            if LocationLotStock(ItemNo, Candidate) >= Qty then
+                exit(Candidate);
+        exit(First);
+    end;
+
+    local procedure LocationLotStock(ItemNo: Code[20]; LocationCode: Code[10]): Decimal
+    var
+        Entry: Record "Item Ledger Entry";
+        Reserved: Record "Reservation Entry";
+    begin
+        Entry.SetRange("Item No.", ItemNo);
+        Entry.SetRange("Location Code", LocationCode);
+        Entry.SetRange(Open, true);
+        Entry.SetRange(Positive, true);
+        Entry.SetFilter("Lot No.", '<>%1', '');
+        Entry.CalcSums("Remaining Quantity");
+        Reserved.SetRange("Item No.", ItemNo);
+        Reserved.SetRange("Location Code", LocationCode);
+        Reserved.SetFilter("Lot No.", '<>%1', '');
+        Reserved.SetRange(Positive, false);
+        Reserved.CalcSums("Quantity (Base)");
+        exit(Entry."Remaining Quantity" + Reserved."Quantity (Base)");
+    end;
+
+    local procedure CheckLotStock(Line: Record "Service Line")
+    var
+        Item: Record Item;
+        Tracking: Record "Item Tracking Code";
+        Entry: Record "Item Ledger Entry";
+        Free: Decimal;
+        Lots: List of [Code[50]];
+    begin
+        if not Item.Get(Line."No.") or (Item."Item Tracking Code" = '') then
+            exit;
+        if not Tracking.Get(Item."Item Tracking Code") or not Tracking."Lot Specific Tracking" then
+            exit;
+        Entry.SetCurrentKey("Item No.", Open, "Variant Code", Positive, "Location Code");
+        Entry.SetRange("Item No.", Line."No.");
+        Entry.SetRange(Open, true);
+        Entry.SetRange("Variant Code", Line."Variant Code");
+        Entry.SetRange(Positive, true);
+        Entry.SetRange("Location Code", Line."Location Code");
+        Entry.SetFilter("Lot No.", '<>%1', '');
+        if Entry.FindSet() then
+            repeat
+                if not Lots.Contains(Entry."Lot No.") then begin
+                    Lots.Add(Entry."Lot No.");
+                    Free += LotFreeQty(Line, Entry."Lot No.");
+                end;
+            until Entry.Next() = 0;
+        if Free < Line."Quantity (Base)" then
+            Error(PartStockErr, Line."No.", Line."Location Code", NumText(Free), Line."Unit of Measure Code");
     end;
 
     /// <summary>Lot stock at the line's location less what other documents already hold of it.</summary>
@@ -1491,6 +1568,7 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         CustomerNotify: Codeunit "DOPSWHS Service Notification";
         ServiceSla: Codeunit "DOPSWHS Service SLA";
         SerialTrackedErr: Label '%1 seri numarası takipli; seri numarasını Business Central''de servis satırının ürün izleme satırlarına girin.', Comment = '%1 = Madde no';
+        PartStockErr: Label '%1 için %2 konumunda yeterli stok yok (kullanılabilir %3 %4). Parçayı stoğu olan konumdan ekleyin.', Comment = '%1 = Madde, %2 = Konum, %3 = Miktar, %4 = Birim';
         LotStockErr: Label '%1 için %2 konumunda yeterli lotlu stok yok: gereken %3, lotlu stok %4.', Comment = '%1 = Madde, %2 = Konum, %3 = Gereken, %4 = Bulunan';
         LotLogTxt: Label 'Lot otomatik seçildi (%1): %2', Comment = '%1 = Madde, %2 = Lot ve miktar listesi';
         AssignmentOffErr: Label 'Teknisyen ataması kapalı. Servis Terminali Kurulumu''nda "Teknisyen Ataması Kullan" seçeneğini açın.';
