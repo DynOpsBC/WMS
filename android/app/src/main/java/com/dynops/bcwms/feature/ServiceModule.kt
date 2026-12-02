@@ -623,7 +623,9 @@ fun ServiceModule() {
             val symptom = selected?.optString("symptomText").orEmpty().ifBlank { selected?.optString("symptomCode").orEmpty() }
             val resolution = selected?.optString("resolutionText").orEmpty().ifBlank { selected?.optString("resolutionCode").orEmpty() }
             val hasFault = listOf(faultArea, symptom, resolution).any { it.isNotBlank() }
-            if(lines.isNotEmpty() || hasFault) {
+            // The card is there from the moment the job opens (2 Ara 2026: "başlanmadan neden gözükmüyor"):
+            // an empty worksheet says so instead of hiding where parts and labor will appear.
+            if(detailReady || lines.isNotEmpty() || hasFault) {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     Column(Modifier.padding(top = 14.dp)) {
@@ -646,6 +648,10 @@ fun ServiceModule() {
                             }
                             if(resolution.isNotBlank()) fact("Yapılan iş", resolution, Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp))
                         }
+                        if(lines.isEmpty()) Text(
+                            if(hasFault) "Parça ya da işçilik eklenmedi." else "Henüz parça ya da işçilik eklenmedi. Arıza ve yapılan iş, iş bitirilirken yazılır.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp))
                         Spacer(Modifier.height(14.dp))
                         serviceWorksheetGroups(lines).forEach { group ->
                             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 8.dp),
