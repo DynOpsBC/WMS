@@ -36,8 +36,12 @@ codeunit 72305 "DOPSWHS Operator Context"
 
     procedure Current(): Code[6]
     begin
+        // AL "or" iki yanı da hesaplar: operatör kodu olmayan baskıda SetAt boş kalır ve
+        // boş tarihten çıkarma "The date is not valid." hatası verip baskıyı durdururdu.
+        if (CurrentCode = '') or (SetAt = 0DT) then
+            exit('');
         // Aynı oturum başka istekte yeniden kullanılırsa eski kod taşınmasın.
-        if (CurrentCode = '') or (CurrentDateTime() - SetAt > 5 * 60 * 1000) then
+        if CurrentDateTime() - SetAt > 5 * 60 * 1000 then
             exit('');
         exit(CurrentCode);
     end;
