@@ -202,6 +202,7 @@ permissionset 72095 "DOPSWHS-USER"
         tabledata "DOPSWHS WMS Terminal" = R,
         page "DOPSWHS Terminal List" = X,
         page "DOPSWHS Terminal Card" = X,
+        page "DOPSWHS Terminal Send Pick" = X,
         page "DOPSWHS Terminal API" = X,
         codeunit "DOPSWHS Purch Source Mgmt" = X,
         codeunit "DOPSWHS Sales Source Mgmt" = X,

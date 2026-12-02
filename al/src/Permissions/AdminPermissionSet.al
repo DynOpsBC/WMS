@@ -311,6 +311,7 @@ permissionset 72094 "DOPSWHS-ADMIN"
         table "DOPSWHS WMS Terminal" = X,
         page "DOPSWHS Terminal List" = X,
         page "DOPSWHS Terminal Card" = X,
+        page "DOPSWHS Terminal Send Pick" = X,
         page "DOPSWHS Terminal API" = X,
         codeunit "DOPSWHS Purch Source Mgmt" = X,
         codeunit "DOPSWHS Sales Source Mgmt" = X,

@@ -189,6 +189,7 @@ permissionset 72096 "DOPSWHS-VIEW"
         tabledata "DOPSWHS WMS Terminal" = R,
         page "DOPSWHS Terminal List" = X,
         page "DOPSWHS Terminal Card" = X,
+        page "DOPSWHS Terminal Send Pick" = X,
         page "DOPSWHS Purch Source API" = X,
         page "DOPSWHS Purch Source Line API" = X,
         page "DOPSWHS Sales Source API" = X,

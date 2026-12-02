@@ -64,23 +64,24 @@ codeunit 72307 "DOPSWHS Terminal Send"
     end;
 
     /// <summary>
-    /// BC düğmesi. Birden fazla üretim terminali işaretliyse hangi terminale gönderileceği sorulur;
-    /// emir yalnız seçilen terminalde listelenir, yeniden gönderince hedef değişir. Tek üretim
-    /// terminali varsa ya da hiç yoksa sorulmaz: gönderilir, hepsi zaten gönderilmişse onayla geri alınır.
+    /// BC düğmesi. Birden fazla üretim terminali işaretliyse üretim terminalleri listesi açılır;
+    /// seçilen bir ya da birkaç terminale gönderilir, emir yalnız onlarda listelenir, yeniden
+    /// gönderince hedef değişir. Tek üretim terminali varsa ya da hiç yoksa liste açılmaz:
+    /// gönderilir, hepsi zaten gönderilmişse onayla geri alınır.
     /// </summary>
     procedure SendOrRecall(var Selected: Record "Production Order")
     var
-        TerminalCode: Code[20];
+        TerminalCodes: Text;
         Changed: Integer;
     begin
         if ProductionTerminalCount() > 1 then begin
-            if not AskTerminal(Selected, TerminalCode) then
+            if not PickTerminals(TerminalCodes) then
                 exit;
-            Changed := SendTo(Selected, TerminalCode);
+            Changed := SendTo(Selected, TerminalCodes);
             if Changed = 0 then
-                Message('Seçilen emirler zaten burada: %1', TargetCaption(TerminalCode))
+                Message('Seçilen emirler zaten burada: %1', TargetCaption(Normalize(TerminalCodes)))
             else
-                Message('%1 emir gönderildi: %2', Changed, TargetCaption(TerminalCode));
+                Message('%1 emir gönderildi: %2', Changed, TargetCaption(Normalize(TerminalCodes)));
             exit;
         end;
         if AllSent(Selected) then begin
@@ -109,17 +110,13 @@ codeunit 72307 "DOPSWHS Terminal Send"
         exit(SetSent(ProdOrder, true, ''));
     end;
 
-    /// <summary>Yalnız verilen üretim terminaline gönderir; TerminalCode boşsa bütün üretim terminallerine.</summary>
-    procedure SendTo(var ProdOrder: Record "Production Order"; TerminalCode: Code[20]): Integer
-    var
-        Terminal: Record "DOPSWHS WMS Terminal";
+    /// <summary>
+    /// Yalnız verilen üretim terminallerine gönderir. TerminalCodes: "TERMİNAL-1" ya da
+    /// noktalı virgülle "TERMİNAL-1;TERMİNAL-2"; boşsa bütün üretim terminallerine.
+    /// </summary>
+    procedure SendTo(var ProdOrder: Record "Production Order"; TerminalCodes: Text): Integer
     begin
-        if TerminalCode <> '' then begin
-            Terminal.Get(TerminalCode);
-            Terminal.TestField(Disabled, false);
-            Terminal.TestField("Shows Production Orders", true);
-        end;
-        exit(SetSent(ProdOrder, true, TerminalCode));
+        exit(SetSent(ProdOrder, true, Normalize(TerminalCodes)));
     end;
 
     procedure Recall(var ProdOrder: Record "Production Order"): Integer
@@ -127,23 +124,68 @@ codeunit 72307 "DOPSWHS Terminal Send"
         exit(SetSent(ProdOrder, false, ''));
     end;
 
-    /// <summary>Liste ve kartta gösterilen hedef: "TERMİNAL-1 · isim (konum)", hedef boşsa "Hepsi".</summary>
+    /// <summary>Liste ve kartta gösterilen hedef: "TERMİNAL-1 · isim (konum)", birden fazlaysa virgülle; hedef boşsa "Hepsi".</summary>
     procedure TargetText(ProdOrder: Record "Production Order"): Text
     begin
         if not ProdOrder."DOPSWHS Sent to Terminal" then
             exit('');
-        exit(TargetCaption(ProdOrder."DOPSWHS Sent Terminal"));
+        exit(TargetCaption(ProdOrder."DOPSWHS Sent Terminals"));
     end;
 
-    local procedure TargetCaption(TerminalCode: Code[20]): Text
+    /// <summary>Liste süzgeci: hedefi boş (hepsi) ya da bu terminali içeren emirler.</summary>
+    procedure TargetFilter(TerminalCode: Code[20]): Text
+    begin
+        exit('*;' + TerminalCode + ';*');
+    end;
+
+    /// <summary>
+    /// Seçimi saklanan biçime çevirir: ";TERMİNAL-1;TERMİNAL-2;" (kod sırasıyla, yinelenmeden).
+    /// Her terminal açık ve "Üretim Emirlerini Görür" işaretli olmalıdır. Boş seçim boş döner.
+    /// </summary>
+    local procedure Normalize(TerminalCodes: Text) Target: Text
+    var
+        ProdOrder: Record "Production Order";
+        Terminal: Record "DOPSWHS WMS Terminal";
+        Wanted: List of [Code[20]];
+        Part: Text;
+    begin
+        foreach Part in TerminalCodes.Split(';') do
+            if Part.Trim() <> '' then begin
+                Terminal.Get(CopyStr(Part.Trim(), 1, MaxStrLen(Terminal.Code)));
+                Terminal.TestField(Disabled, false);
+                Terminal.TestField("Shows Production Orders", true);
+                if not Wanted.Contains(Terminal.Code) then
+                    Wanted.Add(Terminal.Code);
+            end;
+        if Wanted.Count() = 0 then
+            exit('');
+        Terminal.Reset();
+        if Terminal.FindSet() then
+            repeat
+                if Wanted.Contains(Terminal.Code) then
+                    Target += Terminal.Code + ';';
+            until Terminal.Next() = 0;
+        Target := ';' + Target;
+        if StrLen(Target) > MaxStrLen(ProdOrder."DOPSWHS Sent Terminals") then
+            Error('Bir emir en fazla %1 karakterlik terminal listesine gönderilebilir; daha az terminal seçin.', MaxStrLen(ProdOrder."DOPSWHS Sent Terminals"));
+    end;
+
+    local procedure TargetCaption(Target: Text) Result: Text
     var
         Terminal: Record "DOPSWHS WMS Terminal";
+        Part: Text;
     begin
-        if TerminalCode = '' then
+        if Target = '' then
             exit(AllTerminalsTxt);
-        if Terminal.Get(TerminalCode) then
-            exit(TerminalLabel(Terminal));
-        exit(TerminalCode);
+        foreach Part in Target.Split(';') do
+            if Part <> '' then begin
+                if Result <> '' then
+                    Result += ', ';
+                if Terminal.Get(CopyStr(Part, 1, MaxStrLen(Terminal.Code))) then
+                    Result += TerminalLabel(Terminal)
+                else
+                    Result += Part;
+            end;
     end;
 
     local procedure TerminalLabel(Terminal: Record "DOPSWHS WMS Terminal") Result: Text
@@ -165,48 +207,27 @@ codeunit 72307 "DOPSWHS Terminal Send"
     end;
 
     /// <summary>
-    /// "Hangi terminale?" sorusu. Seçenekler: her üretim terminali (kod · isim (konum)) ve
-    /// sonda "Hepsi". Vazgeçilirse false.
+    /// Üretim terminalleri listesini açar (kod, isim, konum). Bir ya da birkaç satır seçilip
+    /// Tamam denir; seçilen kodlar noktalı virgülle döner. Vazgeçilirse false.
     /// </summary>
-    local procedure AskTerminal(var Selected: Record "Production Order"; var TerminalCode: Code[20]): Boolean
+    local procedure PickTerminals(var TerminalCodes: Text): Boolean
     var
         Terminal: Record "DOPSWHS WMS Terminal";
-        Codes: List of [Code[20]];
-        Options: Text;
-        Choice: Integer;
-        DefaultChoice: Integer;
+        Pick: Page "DOPSWHS Terminal Send Pick";
     begin
-        TerminalCode := '';
-        Terminal.SetRange("Shows Production Orders", true);
-        Terminal.SetRange(Disabled, false);
-        if not Terminal.FindSet() then
-            exit(true);
-        repeat
-            Codes.Add(Terminal.Code);
-            // StrMenu seçenekleri virgülle ayrılır; isimdeki virgül seçeneği bölmesin.
-            Options += ConvertStr(TerminalLabel(Terminal), ',', ' ') + ',';
-        until Terminal.Next() = 0;
-        Options += AllTerminalsTxt;
-
-        // Öneri: emrin şu anki hedefi; yeni emirde ilk terminal.
-        DefaultChoice := 1;
-        if Selected.FindFirst() then
-            if Selected."DOPSWHS Sent to Terminal" then
-                if Selected."DOPSWHS Sent Terminal" = '' then
-                    DefaultChoice := Codes.Count() + 1
-                else
-                    if Codes.Contains(Selected."DOPSWHS Sent Terminal") then
-                        DefaultChoice := Codes.IndexOf(Selected."DOPSWHS Sent Terminal");
-
-        Choice := StrMenu(Options, DefaultChoice, StrSubstNo('%1 emir hangi terminale gönderilsin?', Selected.Count()));
-        if Choice = 0 then
+        TerminalCodes := '';
+        Pick.LookupMode(true);
+        if Pick.RunModal() <> Action::LookupOK then
             exit(false);
-        if Choice <= Codes.Count() then
-            TerminalCode := Codes.Get(Choice);
-        exit(true);
+        Pick.GetSelected(Terminal);
+        if Terminal.FindSet() then
+            repeat
+                TerminalCodes += Terminal.Code + ';';
+            until Terminal.Next() = 0;
+        exit(TerminalCodes <> '');
     end;
 
-    local procedure SetSent(var Selected: Record "Production Order"; Sent: Boolean; TerminalCode: Code[20]) Changed: Integer
+    local procedure SetSent(var Selected: Record "Production Order"; Sent: Boolean; Target: Text) Changed: Integer
     var
         ProdOrder: Record "Production Order";
         Log: Codeunit "DOPSWHS Activity Log Recorder";
@@ -218,16 +239,16 @@ codeunit 72307 "DOPSWHS Terminal Send"
             ProdOrder.Get(Selected.Status, Selected."No.");
             ProdOrder.TestField(Status, ProdOrder.Status::Released);
             // Gönderilmiş emir başka terminale yeniden gönderilirse hedef değişir.
-            if (ProdOrder."DOPSWHS Sent to Terminal" <> Sent) or (Sent and (ProdOrder."DOPSWHS Sent Terminal" <> TerminalCode)) then begin
+            if (ProdOrder."DOPSWHS Sent to Terminal" <> Sent) or (Sent and (ProdOrder."DOPSWHS Sent Terminals" <> Target)) then begin
                 ProdOrder."DOPSWHS Sent to Terminal" := Sent;
                 if Sent then begin
                     ProdOrder."DOPSWHS Sent At" := CurrentDateTime();
                     ProdOrder."DOPSWHS Sent By" := CopyStr(UserId(), 1, MaxStrLen(ProdOrder."DOPSWHS Sent By"));
-                    ProdOrder."DOPSWHS Sent Terminal" := TerminalCode;
+                    ProdOrder."DOPSWHS Sent Terminals" := CopyStr(Target, 1, MaxStrLen(ProdOrder."DOPSWHS Sent Terminals"));
                 end else begin
                     ProdOrder."DOPSWHS Sent At" := 0DT;
                     ProdOrder."DOPSWHS Sent By" := '';
-                    ProdOrder."DOPSWHS Sent Terminal" := '';
+                    ProdOrder."DOPSWHS Sent Terminals" := '';
                 end;
                 ProdOrder.Modify();
                 Log.LogTerminalSend(ProdOrder, Sent);

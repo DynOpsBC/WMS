@@ -73,9 +73,9 @@ page 72233 "DOPSWHS Prod Order Line API"
                 if not TerminalSend.TerminalMaySee(TerminalCode) then
                     Rec.SetRange("Line No.", -1)
                 else
-                    // Belirli bir terminale gönderilen emri yalnız o terminal listeler; hedefi boş emir hepsinde görünür.
+                    // Belirli terminallere gönderilen emri yalnız o terminaller listeler; hedefi boş emir hepsinde görünür.
                     if TerminalSend.ProductionTerminalsInUse() then
-                        Rec.SetFilter("DOPSWHS Sent Terminal", '%1|%2', '', TerminalCode);
+                        Rec.SetFilter("DOPSWHS Sent Terminals", '%1|%2', '', TerminalSend.TargetFilter(TerminalCode));
                 Rec.FilterGroup(0);
             end;
         end;
