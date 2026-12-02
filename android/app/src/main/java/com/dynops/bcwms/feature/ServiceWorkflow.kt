@@ -303,13 +303,14 @@ fun serviceSlaColor(state: String): String = when (serviceSlaKey(state)) { "atri
 /** Late jobs first, then the ones running out of time, then everything else. */
 fun serviceSlaRank(state: String): Int = when (serviceSlaKey(state)) { "breached" -> 0; "atrisk" -> 1; else -> 2 }
 /**
- * Job list order: urgent work first, then the earliest promised date, then the newest order.
- * With SLA on, late and at-risk jobs come before that order.
+ * Job list order: the newest service order first (highest number on top).
+ * Ayıkband, 2 Dec 2026: the list used to put late and urgent jobs first; the office reads the
+ * list by order number, so the order no. alone decides. Late and urgent jobs keep their labels.
  */
+@Suppress("UNUSED_PARAMETER")
 fun serviceSortJobs(orders: List<JSONObject>, useSla: Boolean): List<JSONObject> = orders.sortedWith(
-    compareBy<JSONObject>({ if (useSla) serviceSlaRank(it.optString("slaState")) else 0 },
-        { servicePriorityRank(it.optString("priority")) }, { serviceDateSortKey(it.optString("responseDate")) })
-        .thenByDescending { it.optString("no") })
+    // Longer numbers are newer when a series grows a digit; equal lengths compare as text.
+    compareByDescending<JSONObject> { it.optString("no").trim().length }.thenByDescending { it.optString("no").trim() })
 
 /** "Tesis › Hat" of the equipment; the order's path stands in when the line has none. */
 fun serviceLocationLine(linePath: String, orderPath: String = ""): String = linePath.trim().ifBlank { orderPath.trim() }

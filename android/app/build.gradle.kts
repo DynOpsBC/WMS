@@ -9,8 +9,8 @@ val releaseVersionCodeOverride = providers.gradleProperty("releaseVersionCode").
 val releaseVersionNameOverride = providers.gradleProperty("releaseVersionName").orNull?.takeIf { it.isNotBlank() }
 // BADE ve EMU aynı kaynak koddan aynı anda yayınlanır. Müşteri flavor'larında
 // ayrı sürüm değeri tutmak bir paketin geride kalmasına neden oluyordu.
-val customerVersionCode = releaseVersionCodeOverride ?: 200119
-val customerVersionName = releaseVersionNameOverride ?: "1.14.119"
+val customerVersionCode = releaseVersionCodeOverride ?: 200120
+val customerVersionName = releaseVersionNameOverride ?: "1.14.120"
 
 plugins {
   alias(libs.plugins.android.application)
@@ -38,8 +38,8 @@ android {
     // Saha APK'larından bazılarında CI tarafından 100000+ versionCode
     // kullanıldı. Görünen sürüm adı eski olsa bile Android yalnız sayısal kodu
     // karşılaştırdığı için semantik sürümleri 200000 bandında monoton tutuyoruz.
-    versionCode = releaseVersionCodeOverride ?: 200119
-    versionName = releaseVersionNameOverride ?: "1.14.119"
+    versionCode = releaseVersionCodeOverride ?: 200120
+    versionName = releaseVersionNameOverride ?: "1.14.120"
     manifestPlaceholders["appLabel"] = "BCWMS"
     // Ücretsiz dağıtım kanalı: public GitHub Release içindeki sabit latest.json.
     // APK aynı release'de tutulur; uygulamaya GitHub hesabı/token gömülmez.
@@ -56,12 +56,23 @@ android {
   productFlavors {
     create("dynops") {
       dimension = "tenant"
-      buildConfigField("String", "BC_CLIENT_ID", "\"8193e5c6-64d2-4e6f-8992-2114e77e4f24\"")
-      buildConfigField("String", "BC_FALLBACK_TENANT", "\"7fa2357e-26f2-4174-8e16-a713981356b8\"")
-      buildConfigField("String", "BC_DEFAULT_ENVIRONMENT", "\"SandboxUS\"")
+      // Müşteri kiracısında kendi uygulama kaydı olan test derlemeleri için
+      // (ör. Ayıkband servis terminali): -PbcClientId=… -PbcFallbackTenant=…
+      // -PbcDefaultEnvironment=… verilmezse DynamicsOps değerleri kullanılır.
+      val bcClientId = providers.gradleProperty("bcClientId").orNull?.takeIf { it.isNotBlank() }
+        ?: "8193e5c6-64d2-4e6f-8992-2114e77e4f24"
+      val bcFallbackTenant = providers.gradleProperty("bcFallbackTenant").orNull?.takeIf { it.isNotBlank() }
+        ?: "7fa2357e-26f2-4174-8e16-a713981356b8"
+      val bcDefaultEnvironment = providers.gradleProperty("bcDefaultEnvironment").orNull?.takeIf { it.isNotBlank() }
+        ?: "SandboxUS"
+      buildConfigField("String", "BC_CLIENT_ID", "\"$bcClientId\"")
+      buildConfigField("String", "BC_FALLBACK_TENANT", "\"$bcFallbackTenant\"")
+      buildConfigField("String", "BC_DEFAULT_ENVIRONMENT", "\"$bcDefaultEnvironment\"")
       buildConfigField("String", "BC_DEFAULT_COMPANY_ID", "\"1534369d-f248-f111-b478-7c1e521cfdf0\"")
       buildConfigField("String", "BC_DEFAULT_COMPANY_NAME", "\"CRONUS USA, Inc.\"")
-      buildConfigField("boolean", "BC_ALLOW_PRODUCTION", "true")
+      // Müşteri test derlemesinde canlı ortam listelenmesin: -PbcAllowProduction=false
+      val bcAllowProduction = providers.gradleProperty("bcAllowProduction").orNull?.trim()?.lowercase() != "false"
+      buildConfigField("boolean", "BC_ALLOW_PRODUCTION", "$bcAllowProduction")
       buildConfigField("String", "TENANT_LABEL", "\"DynamicsOps\"")
       buildConfigField("String", "LOGIN_EMAIL_HINT", "\"ornek@dynamicsops.com\"")
       buildConfigField("String", "LOGIN_DEFAULT_EMAIL", "\"\"")

@@ -75,17 +75,17 @@ class ServiceFieldFeaturesTest {
         assertEquals("", serviceSlaText(JSONObject()))
         assertEquals("", serviceSlaText(JSONObject().put("slaState", JSONObject.NULL).put("slaRemainingMinutes", 10)))
     }
-    @Test fun `late jobs come first, then at risk, then the usual order`() {
+    @Test fun `the newest service order is on top whatever its priority or delay`() {
         val jobs = listOf(job("SS1", "High", "2026-11-20", "OnTime"), job("SS2", "Low", "2026-11-25", "Breached"),
             job("SS3", "Medium", "2026-11-22", "AtRisk"), job("SS4", "High", "2026-11-19", ""), job("SS5", "Low", "", "Breached"),
             job("SS6", "High", "2026-11-20"))
         assertEquals(listOf(0, 1, 2, 2), listOf("Breached", "AtRisk", "OnTime", "").map { serviceSlaRank(it) })
-        assertEquals(listOf("SS2", "SS5", "SS3", "SS4", "SS6", "SS1"), serviceSortJobs(jobs, true).map { it.optString("no") })
+        assertEquals(listOf("SS6", "SS5", "SS4", "SS3", "SS2", "SS1"), serviceSortJobs(jobs, true).map { it.optString("no") })
+        assertEquals(listOf("SS6", "SS5", "SS4", "SS3", "SS2", "SS1"), serviceSortJobs(jobs, false).map { it.optString("no") })
     }
-    @Test fun `with SLA off the list order is the one used before`() {
-        val jobs = listOf(job("SS1", "Low", "2026-11-18", "Breached"), job("SS2", "High", ""), job("SS3", "High", "2026-11-20"),
-            job("SS4", "Medium", "0001-01-01"), job("SS5", "Medium", "2026-11-17", "AtRisk"), job("SS6", "High", "2026-11-20"))
-        assertEquals(listOf("SS6", "SS3", "SS2", "SS5", "SS4", "SS1"), serviceSortJobs(jobs, false).map { it.optString("no") })
+    @Test fun `a number series that grew a digit still sorts by number`() {
+        val jobs = listOf(job("SS9", "Low", ""), job("SS10", "Low", ""), job("SS100", "Low", ""), job("SS99", "Low", ""))
+        assertEquals(listOf("SS100", "SS99", "SS10", "SS9"), serviceSortJobs(jobs, false).map { it.optString("no") })
     }
 
     @Test fun `location line prefers the equipment's own place`() {
