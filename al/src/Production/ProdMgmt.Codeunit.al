@@ -877,7 +877,7 @@ codeunit 72048 "DOPSWHS Prod Mgmt"
             if Setup.Get('') then
                 LocationCode := Setup."Default Location Code";
 
-        LPMgt.Build(NewLpTemplate, LocationCode, EffectiveBinCode, LPSeriesSetup.ProdOutputLpNoSeries(), LP);
+        LPMgt.Build(NewLpTemplate, LocationCode, EffectiveBinCode, LPSeriesSetup.ProdOutputLpNoSeries(ProdOrderLine."Item No."), LP);
         LPMgt.AddLine(LP, ProdOrderLine."Item No.", ProdOrderLine."Unit of Measure Code", OutputQty, '', '', 0D);
         LPMgt.Stop(LP, false);
         exit(LP."No.");

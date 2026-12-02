@@ -1942,9 +1942,13 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
     procedure StartLP(var WhseReceiptHeader: Record "Warehouse Receipt Header"; TemplateCode: Code[20]): Code[20]
     var
         LP: Record "DOPSWHS LP Header";
+        SeriesLine: Record "Warehouse Receipt Line";
         LPMgt: Codeunit "DOPSWHS LP Management";
+        LPSeriesSetup: Codeunit "DOPSWHS LP Series Setup";
         EffectiveTemplateCode: Code[20];
         ReceiptBinCode: Code[20];
+        SeriesCode: Code[20];
+        SeriesSeen: Boolean;
     begin
         // LP açan operatör: belgeye atanmış kullanıcı (uç nokta ayrı kimlik taşımıyor).
         Log('Receipt.StartLP', WhseReceiptHeader."No.", WhseReceiptHeader."Assigned User ID");
@@ -1968,7 +1972,15 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
             EffectiveTemplateCode := 'PALLET-EUR';
 
         ReceiptBinCode := GetSingleReceiptBin(WhseReceiptHeader."No.");
-        LPMgt.Build(EffectiveTemplateCode, WhseReceiptHeader."Location Code", ReceiptBinCode, LP);
+        // LP boş açılır, ürün sonra eklenir: belgedeki bütün ürünler aynı kategori serisine
+        // bağlıysa (ör. hepsi yarı mamul) o seri, değilse şirketin LP No. Series'i.
+        SeriesLine.SetRange("No.", WhseReceiptHeader."No.");
+        SeriesLine.SetFilter("Item No.", '<>%1', '');
+        if SeriesLine.FindSet() then
+            repeat
+                LPSeriesSetup.MergeItemLpNoSeries(SeriesLine."Item No.", SeriesCode, SeriesSeen);
+            until SeriesLine.Next() = 0;
+        LPMgt.Build(EffectiveTemplateCode, WhseReceiptHeader."Location Code", ReceiptBinCode, SeriesCode, LP);
         // Aktif LP yalnız Android belleğinde kalırsa ekran yenilenince
         // "LP Başlat" geri gelir ve ConfirmLine ürünü LP'siz kaydeder.
         WhseReceiptHeader."DOPSWHS LP No." := LP."No.";
@@ -2038,6 +2050,7 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
         Item: Record Item;
         ItemTrackingCode: Record "Item Tracking Code";
         LPMgt: Codeunit "DOPSWHS LP Management";
+        LPSeriesSetup: Codeunit "DOPSWHS LP Series Setup";
         LotSerialGen: Codeunit "DOPSWHS Lot Serial Generator";
         Rows: JsonArray;
         CreatedLPsJson: JsonArray;
@@ -2230,7 +2243,7 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
             Clear(LP);
             LPMgt.Build(
                 EffectiveTemplateCode, WhseReceiptHeader."Location Code",
-                WhseReceiptLine."Bin Code", LP);
+                WhseReceiptLine."Bin Code", LPSeriesSetup.ItemLpNoSeries(WhseReceiptLine."Item No."), LP);
             LP."Pending Receipt No." := WhseReceiptLine."No.";
             LP."Pending Receipt Line No." := WhseReceiptLine."Line No.";
             LP."Planned Quantity" := RowQuantity;
@@ -2290,6 +2303,9 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
         ItemTrackingCode: Record "Item Tracking Code";
         TempAllocation: Record "DOPSWHS LP Line" temporary;
         LPMgt: Codeunit "DOPSWHS LP Management";
+        LPSeriesSetup: Codeunit "DOPSWHS LP Series Setup";
+        PalletSeriesCode: Code[20];
+        PalletSeriesSeen: Boolean;
         LotSerialGen: Codeunit "DOPSWHS Lot Serial Generator";
         Root: JsonObject;
         LinesArray: JsonArray;
@@ -2490,8 +2506,16 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
                 ItemToken.AsObject().Get('quantity', Value);
                 PalletTotal += Value.AsValue().AsDecimal();
             end;
+            // Karma palet: paletteki bütün ürünler aynı kategori serisine bağlıysa o seri.
+            Clear(PalletSeriesCode);
+            Clear(PalletSeriesSeen);
+            foreach ItemToken in ItemsArray do begin
+                ItemToken.AsObject().Get('lineNo', Value);
+                WhseReceiptLine.Get(WhseReceiptHeader."No.", Value.AsValue().AsInteger());
+                LPSeriesSetup.MergeItemLpNoSeries(WhseReceiptLine."Item No.", PalletSeriesCode, PalletSeriesSeen);
+            end;
             Clear(LP);
-            LPMgt.Build(EffectiveTemplateCode, WhseReceiptHeader."Location Code", PalletBinCode, LP);
+            LPMgt.Build(EffectiveTemplateCode, WhseReceiptHeader."Location Code", PalletBinCode, PalletSeriesCode, LP);
             LP."Pending Receipt No." := WhseReceiptHeader."No.";
             LP."Pending Receipt Line No." := 0;
             LP."Planned Quantity" := PalletTotal;

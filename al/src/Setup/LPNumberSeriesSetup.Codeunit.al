@@ -2,6 +2,8 @@ codeunit 72057 "DOPSWHS LP Series Setup"
 {
     Access = Internal;
     Permissions =
+        tabledata Item = R,
+        tabledata "Item Category" = R,
         tabledata "DOPSWHS Setup" = RIM,
         tabledata "No. Series" = RIM,
         tabledata "No. Series Line" = RIM;
@@ -57,6 +59,62 @@ codeunit 72057 "DOPSWHS LP Series Setup"
         if Setup.Get('') then
             exit(Setup."Prod. Output LP No. Series");
         exit('');
+    end;
+
+    /// <summary>
+    /// BADE (2 Ara 2026, Merve): LP serisi madde kategorisine göre seçilir (ör. yarı mamul = YLP).
+    /// Maddenin kategorisinde, yoksa üst kategorilerinde tanımlı "LP No. Serisi" döner;
+    /// hiçbirinde tanımlı değilse '' (çağıran eski kurala düşer).
+    /// </summary>
+    procedure ItemLpNoSeries(ItemNo: Code[20]): Code[20]
+    var
+        Item: Record Item;
+        ItemCategory: Record "Item Category";
+        CategoryCode: Code[20];
+        Depth: Integer;
+    begin
+        if (ItemNo = '') or not Item.Get(ItemNo) then
+            exit('');
+        CategoryCode := Item."Item Category Code";
+        // Derinlik sınırı: üst kategori zinciri yanlışlıkla döngüye girmişse takılmasın.
+        while (CategoryCode <> '') and (Depth < 20) do begin
+            if not ItemCategory.Get(CategoryCode) then
+                exit('');
+            if ItemCategory."DOPSWHS LP No. Series" <> '' then
+                exit(ItemCategory."DOPSWHS LP No. Series");
+            CategoryCode := ItemCategory."Parent Category";
+            Depth += 1;
+        end;
+        exit('');
+    end;
+
+    /// <summary>Üretim çıkışı LP'sinin serisi: önce madde kategorisi, yoksa Üretim Çıkışı LP No. Serisi.</summary>
+    procedure ProdOutputLpNoSeries(ItemNo: Code[20]): Code[20]
+    var
+        SeriesCode: Code[20];
+    begin
+        SeriesCode := ItemLpNoSeries(ItemNo);
+        if SeriesCode <> '' then
+            exit(SeriesCode);
+        exit(ProdOutputLpNoSeries());
+    end;
+
+    /// <summary>
+    /// Birden fazla ürün için ortak seri biriktirir: hepsi aynı kategori serisine bağlıysa o seri,
+    /// biri bile farklıysa (ya da serisizse) '' kalır. İlk çağrıda Seen = false verilir.
+    /// </summary>
+    procedure MergeItemLpNoSeries(ItemNo: Code[20]; var SeriesCode: Code[20]; var Seen: Boolean)
+    var
+        ItemSeries: Code[20];
+    begin
+        ItemSeries := ItemLpNoSeries(ItemNo);
+        if not Seen then begin
+            SeriesCode := ItemSeries;
+            Seen := true;
+            exit;
+        end;
+        if SeriesCode <> ItemSeries then
+            SeriesCode := '';
     end;
 
     procedure EnsureSsccNoSeries(): Code[20]

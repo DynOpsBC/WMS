@@ -32,7 +32,7 @@ page 72061 "DOPSWHS Setup"
                 field("Prod. Output LP No. Series"; Rec."Prod. Output LP No. Series")
                 {
                     ApplicationArea = All;
-                    ToolTip = 'Terminalden üretim çıkışında açılan LP''ler bu seriden numara alır (ör. YLP, MLP). Boşsa LP No. Series kullanılır. Mal kabul, stoktan LP ve diğer LP''ler LP No. Series''ten devam eder.';
+                    ToolTip = 'Terminalden üretim çıkışında açılan LP''ler bu seriden numara alır (ör. YLP, MLP). Boşsa LP No. Series kullanılır. Mal kabul, stoktan LP ve diğer LP''ler LP No. Series''ten devam eder. Maddenin kategorisinde (Madde Kategorileri > LP No. Serisi) seri tanımlıysa önce o kullanılır.';
                 }
                 field("SSCC No. Series"; Rec."SSCC No. Series")
                 {

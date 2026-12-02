@@ -65,11 +65,16 @@ codeunit 72040 "DOPSWHS LP Management"
     /// BADE (20 Eki 2026): üretim BC'de nakledilip LP stoktan açılsa da (Stoktan
     /// LP Oluştur) üretim çıkışı serisi kullanılır. Kaynak giriş üretim/montaj
     /// çıkışı değilse '' (şirketin LP No. Series'i).
+    /// 2 Ara 2026: maddenin kategorisinde LP No. Serisi tanımlıysa giriş türüne bakılmadan o seri.
     /// </summary>
     local procedure SourceEntryLpNoSeries(ItemLedgerEntry: Record "Item Ledger Entry"): Code[20]
     var
         LPSeriesSetup: Codeunit "DOPSWHS LP Series Setup";
+        SeriesCode: Code[20];
     begin
+        SeriesCode := LPSeriesSetup.ItemLpNoSeries(ItemLedgerEntry."Item No.");
+        if SeriesCode <> '' then
+            exit(SeriesCode);
         if ItemLedgerEntry."Entry Type" in [ItemLedgerEntry."Entry Type"::Output, ItemLedgerEntry."Entry Type"::"Assembly Output"] then
             exit(LPSeriesSetup.ProdOutputLpNoSeries());
         exit('');
@@ -1461,6 +1466,7 @@ codeunit 72040 "DOPSWHS LP Management"
     var
         LPLine: Record "DOPSWHS LP Line";
         NewLP: Record "DOPSWHS LP Header";
+        LPSeriesSetup: Codeunit "DOPSWHS LP Series Setup";
         Lines: List of [Integer];
         Quantities: Dictionary of [Integer, Decimal];
         ExcessQty: Decimal;
@@ -1477,7 +1483,8 @@ codeunit 72040 "DOPSWHS LP Management"
                 begin
                     ExcessQty := LPLine.Quantity - Qty;
                     if ExcessQty > 0 then begin
-                        Build(LP."LP Template Code", LP."Location Code", LP."Bin Code", NewLP);
+                        // Kalan miktar için açılan LP de maddenin kategori serisinden numara alır.
+                        Build(LP."LP Template Code", LP."Location Code", LP."Bin Code", LPSeriesSetup.ItemLpNoSeries(LPLine."Item No."), NewLP);
                         Stop(NewLP, false);
                         Lines.Add(LineNo);
                         Quantities.Add(LineNo, ExcessQty);
