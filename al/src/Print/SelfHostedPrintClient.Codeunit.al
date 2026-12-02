@@ -76,7 +76,8 @@ codeunit 72081 "DOPSWHS Self-Host Print Client"
 
         TempBlob.CreateOutStream(BufferOutStream);
         CopyStream(BufferOutStream, Payload);
-        if (Format = Format::ZPL) and (OperatorContext.Current() <> '') and TempBlob.HasValue() then begin
+        // DKC (2 Ara 2026): operatör kodu yoksa (Yönetici girişi, BC'den baskı) köşeye "BC YÖNETİCİ" basılır.
+        if (Format = Format::ZPL) and TempBlob.HasValue() then begin
             // Akışın kodlaması çağırana göre değişir; Türkçe bozulmasın diye UTF-8 olarak yeniden açılır.
             TempBlob.CreateInStream(HashInStream, TextEncoding::UTF8);
             while not HashInStream.EOS() do begin

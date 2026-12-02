@@ -52,7 +52,7 @@ codeunit 72305 "DOPSWHS Operator Context"
         Zpl := Stamp(Zpl);
     end;
 
-    /// <summary>Her etiketin (^XA..^XZ) sağ alt köşesine ters renkli kod kutusu ekler.</summary>
+    /// <summary>Her etiketin (^XA..^XZ) sağ alt köşesine ters renkli kod kutusu ekler; kod yoksa "BC YÖNETİCİ".</summary>
     procedure Stamp(Zpl: Text): Text
     var
         Setup: Record "DOPSWHS Setup";
@@ -65,8 +65,6 @@ codeunit 72305 "DOPSWHS Operator Context"
         Box: Text;
     begin
         OpCode := Current();
-        if OpCode = '' then
-            exit(Zpl);
         LabelWidth := 640;
         LabelHeight := 320;
         if Setup.Get() then begin
@@ -76,13 +74,20 @@ codeunit 72305 "DOPSWHS Operator Context"
                 LabelHeight := Round(Setup."Label Height (mm)" * 8, 1);
             TopOffset := Round(Setup."Label Top Offset (mm)" * 8, 1);
         end;
-        X := LabelWidth - 104;
         Y := LabelHeight - 26;
         // ^LT bütün etiketi aşağı kaydırır; kutu kâğıdın dışına taşmasın.
         if TopOffset > 0 then
             Y -= TopOffset;
-        Box := '^LH0,0^FO' + Format(X, 0, 9) + ',' + Format(Y, 0, 9) + '^GB92,24,24^FS' +
-            '^FO' + Format(X, 0, 9) + ',' + Format(Y + 2, 0, 9) + '^A0N,22,22^FR^FB92,1,0,C^FD' + OpCode + '^FS^XZ';
+        if OpCode <> '' then begin
+            X := LabelWidth - 104;
+            Box := '^LH0,0^FO' + Format(X, 0, 9) + ',' + Format(Y, 0, 9) + '^GB92,24,24^FS' +
+                '^FO' + Format(X, 0, 9) + ',' + Format(Y + 2, 0, 9) + '^A0N,22,22^FR^FB92,1,0,C^FD' + OpCode + '^FS^XZ';
+        end else begin
+            // Operatör kodu yok (Yönetici girişi ya da BC'den baskı): kod yerine "BC YÖNETİCİ".
+            X := LabelWidth - 140;
+            Box := '^LH0,0^FO' + Format(X, 0, 9) + ',' + Format(Y, 0, 9) + '^GB128,24,24^FS' +
+                '^FO' + Format(X, 0, 9) + ',' + Format(Y + 3, 0, 9) + '^A0N,19,16^FR^FB128,1,0,C^FDBC YÖNETİCİ^FS^XZ';
+        end;
         exit(Zpl.Replace('^XZ', Box));
     end;
 
