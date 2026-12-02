@@ -49,16 +49,24 @@ internal fun DkcProductionOutputTab() {
         scope.launch {
             status = "Üretim emirleri yükleniyor..."
             val state = if (finished) "Finished" else "Released"
-            val page = BcApi.getAllPages(
-                context,
-                "productionOrderLines?\$orderby=prodOrderNo desc,lineNo&\$filter=status eq '$state'",
-            )
+            val base = "productionOrderLines?\$orderby=prodOrderNo desc,lineNo&\$filter=status eq '$state'"
+            // DKC (2 Ara 2026): terminal adını bildirir; BC emirleri yalnız üretim terminallerine verir.
+            // Alanı tanımayan eski BC 400 döner, o zaman süzgeçsiz sorguya dönülür.
+            val terminal = WmsTerminalSession.code(context)
+            var page = BcApi.getAllPages(context, productionOrderLinesPath(base, terminal, finished))
+            if (page.error?.httpCode == 400 && page.rows.isEmpty()) page = BcApi.getAllPages(context, base)
+            var notProductionTerminal = false
+            if (!finished && page.complete && page.rows.isEmpty() && terminal.isNotBlank()) {
+                val t = BcApi.get(context, "wmsTerminals?\$filter=code eq '${terminal.replace("'", "''")}'")
+                if (t.ok) notProductionTerminal = productionTerminalBlocked(BcApi.parseValueArray(t.body).firstOrNull())
+            }
             loading = false
             rows = if (page.complete || page.rows.isNotEmpty()) page.rows else emptyList()
             status = when {
                 page.error?.httpCode == 404 ->
                     "HATA: Üretim çıktısı servisi hazır değil. Sistem yöneticinize bildirin."
                 !page.complete && page.rows.isEmpty() -> "HATA: Üretim emirleri alınamadı. Yenileyin."
+                notProductionTerminal -> NOT_PRODUCTION_TERMINAL
                 rows.isNotEmpty() && rows.none(::sentToTerminal) -> "Terminale gönderilmiş üretim emri yok."
                 rows.isEmpty() -> if (finished) "Biten üretim emri yok." else "Açık üretim emri yok."
                 else -> "${rows.count(::sentToTerminal)} üretim emri satırı" + if (!page.complete) " (ilk kayıtlar)" else ""

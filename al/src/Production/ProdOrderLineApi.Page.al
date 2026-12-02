@@ -41,6 +41,7 @@ page 72233 "DOPSWHS Prod Order Line API"
                 field(outputTimesRequired; OutputTimesRequired) { Caption = 'outputTimesRequired'; }
                 field(terminalSendRequired; TerminalSendRequired) { Caption = 'terminalSendRequired'; }
                 field(sentToTerminal; SentToTerminal) { Caption = 'sentToTerminal'; }
+                field(terminalFilter; Rec."DOPSWHS Terminal Filter") { Caption = 'terminalFilter'; }
             }
         }
     }
@@ -57,14 +58,20 @@ page 72233 "DOPSWHS Prod Order Line API"
         Rec.FilterGroup(0);
     end;
     trigger OnFindRecord(Which: Text): Boolean
+    var
+        TerminalCode: Code[20];
     begin
         // Liste sunucuda süzülür: eski terminal sürümü de gönderilmeyen emri göremez.
         // Tek emir sorgusu ve bağlı eylemler süzülmez; açık anlamlı hata dönebilsin.
         if not SendFilterApplied then begin
             SendFilterApplied := true;
             if (Rec.GetFilter("Prod. Order No.") = '') and (Rec.GetFilter(Status) = Format(Rec.Status::Released)) and TerminalSend.IsRequired() then begin
+                // DKC (2 Ara 2026): üretim terminali işaretliyse emirleri yalnız o terminaller görür.
+                TerminalCode := CopyStr(DelChr(Rec.GetFilter("DOPSWHS Terminal Filter"), '<>', ''''), 1, MaxStrLen(TerminalCode));
                 Rec.FilterGroup(2);
                 Rec.SetRange("DOPSWHS Sent to Terminal", true);
+                if not TerminalSend.TerminalMaySee(TerminalCode) then
+                    Rec.SetRange("Line No.", -1);
                 Rec.FilterGroup(0);
             end;
         end;

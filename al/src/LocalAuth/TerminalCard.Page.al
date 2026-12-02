@@ -15,6 +15,7 @@ page 72321 "DOPSWHS Terminal Card"
                 field(Code; Rec.Code) { ApplicationArea = All; }
                 field("Label Printer Code"; Rec."Label Printer Code") { ApplicationArea = All; }
                 field("Document Printer Code"; Rec."Document Printer Code") { ApplicationArea = All; }
+                field("Shows Production Orders"; Rec."Shows Production Orders") { ApplicationArea = All; ToolTip = 'Terminale gönderilen üretim emirleri yalnız bu işaretin açık olduğu terminallerde listelenir. Hiçbir terminalde açık değilse gönderilen emirleri bütün terminaller görür.'; }
                 field(Disabled; Rec.Disabled) { ApplicationArea = All; }
             }
         }

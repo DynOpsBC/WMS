@@ -5,7 +5,8 @@
 /// </summary>
 codeunit 72307 "DOPSWHS Terminal Send"
 {
-    Permissions = tabledata "Production Order" = r;
+    Permissions = tabledata "Production Order" = r,
+                  tabledata "DOPSWHS WMS Terminal" = r;
 
     [InherentPermissions(PermissionObjectType::TableData, Database::"DOPSWHS Setup", 'R')]
     procedure IsRequired(): Boolean
@@ -25,6 +26,33 @@ codeunit 72307 "DOPSWHS Terminal Send"
         if not ProdOrder.Get(ProdOrder.Status::Released, ProdOrderNo) then
             exit(false);
         exit(ProdOrder."DOPSWHS Sent to Terminal");
+    end;
+
+    /// <summary>En az bir terminal "Üretim Emirlerini Görür" işaretliyse emirler yalnız o terminallere gider.</summary>
+    procedure ProductionTerminalsInUse(): Boolean
+    var
+        Terminal: Record "DOPSWHS WMS Terminal";
+    begin
+        Terminal.SetRange("Shows Production Orders", true);
+        Terminal.SetRange(Disabled, false);
+        exit(not Terminal.IsEmpty());
+    end;
+
+    /// <summary>
+    /// Bu terminal gönderilen üretim emirlerini listeleyebilir mi? İşaretli terminal yokken herkes
+    /// görür. Varsa terminalini bildirmeyen (eski sürüm) ya da işaretsiz terminal hiçbir emir görmez.
+    /// </summary>
+    procedure TerminalMaySee(TerminalCode: Code[20]): Boolean
+    var
+        Terminal: Record "DOPSWHS WMS Terminal";
+    begin
+        if not ProductionTerminalsInUse() then
+            exit(true);
+        if TerminalCode = '' then
+            exit(false);
+        if not Terminal.Get(TerminalCode) then
+            exit(false);
+        exit(Terminal."Shows Production Orders" and not Terminal.Disabled);
     end;
 
     procedure CheckSent(ProdOrderNo: Code[20])

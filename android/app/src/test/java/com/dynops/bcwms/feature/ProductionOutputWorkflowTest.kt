@@ -193,4 +193,22 @@ class ProductionOutputWorkflowTest {
         assertEquals(listOf("U2"), scannedProductionLines(rows, listOf("A")).map { it.optString("prodOrderNo") })
         assertTrue(scannedProductionLines(rows, listOf("", "Z")).isEmpty())
     }
+
+    @Test
+    fun openOrderListTellsBcWhichTerminalAsks() {
+        val base = "productionOrderLines?\$filter=status eq 'Released'"
+        assertEquals("$base and terminalFilter eq 'TERMİNAL-1'", productionOrderLinesPath(base, " TERMİNAL-1 ", finished = false))
+        assertEquals("$base and terminalFilter eq 'T''1'", productionOrderLinesPath(base, "T'1", finished = false))
+        assertEquals(base, productionOrderLinesPath(base, "", finished = false))
+        assertEquals(base, productionOrderLinesPath(base, "TERMİNAL-1", finished = true))
+    }
+
+    @Test
+    fun aTerminalOutsideTheProductionTerminalsIsToldSo() {
+        assertTrue(productionTerminalBlocked(JSONObject().put("productionTerminalsInUse", true).put("showsProductionOrders", false)))
+        assertFalse(productionTerminalBlocked(JSONObject().put("productionTerminalsInUse", true).put("showsProductionOrders", true)))
+        assertFalse(productionTerminalBlocked(JSONObject().put("productionTerminalsInUse", false).put("showsProductionOrders", false)))
+        assertFalse("eski BC", productionTerminalBlocked(JSONObject().put("code", "T1")))
+        assertFalse(productionTerminalBlocked(null))
+    }
 }

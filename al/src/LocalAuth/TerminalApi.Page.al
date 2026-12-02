@@ -27,6 +27,8 @@ page 72325 "DOPSWHS Terminal API"
                 field(disabled; Rec.Disabled) { }
                 field(labelPrinterCode; Rec."Label Printer Code") { }
                 field(documentPrinterCode; Rec."Document Printer Code") { }
+                field(showsProductionOrders; Rec."Shows Production Orders") { }
+                field(productionTerminalsInUse; ProductionTerminalsInUse) { Editable = false; }
             }
         }
     }
@@ -74,4 +76,14 @@ page 72325 "DOPSWHS Terminal API"
         Result.WriteTo(ResultText);
         exit(ResultText);
     end;
+
+    trigger OnAfterGetRecord()
+    var
+        TerminalSend: Codeunit "DOPSWHS Terminal Send";
+    begin
+        ProductionTerminalsInUse := TerminalSend.ProductionTerminalsInUse();
+    end;
+
+    var
+        ProductionTerminalsInUse: Boolean;
 }

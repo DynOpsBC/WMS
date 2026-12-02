@@ -82,6 +82,16 @@ internal fun productionDateText(isoDate: String): String {
 }
 
 internal const val NOT_SENT_TO_TERMINAL = "Bu emir terminale gönderilmedi."
+internal const val NOT_PRODUCTION_TERMINAL = "Bu terminalde üretim emirleri gösterilmez. Üretim terminalinden çalışın."
+
+/** Açık emir listesinde terminal adı BC'ye süzgeç olarak gider; biten emirler ve adsız terminal süzgeçsizdir. */
+internal fun productionOrderLinesPath(base: String, terminalCode: String, finished: Boolean): String =
+    if (finished || terminalCode.isBlank()) base
+    else base + " and terminalFilter eq '" + terminalCode.trim().replace("'", "''") + "'"
+
+/** Üretim terminalleri tanımlıyken bu terminal onlardan biri değilse liste boş gelir. */
+internal fun productionTerminalBlocked(terminal: JSONObject?): Boolean =
+    terminal != null && terminal.optBoolean("productionTerminalsInUse") && !terminal.optBoolean("showsProductionOrders")
 
 /** BC ayarı açıksa yalnız gönderilen emir çalışılır; eski BC (alan yok) bütün emirleri verir. */
 internal fun sentToTerminal(line: JSONObject): Boolean =
