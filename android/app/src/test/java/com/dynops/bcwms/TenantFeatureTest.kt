@@ -14,8 +14,9 @@ class TenantFeatureTest {
     }
 
     @Test
-    fun `Element 4 gets production output but not box and pallet`() {
-        assertTrue(hasFeature(TenantFeature.ProductionOutput, "kitoko"))
+    fun `Element 4 does not use production output or box and pallet`() {
+        // 4 Ara 2026 (kullanıcı kararı): Element 4 WMS'de üretim çıktısı yok; çıktı ShopFloor'dan girilir.
+        assertFalse(hasFeature(TenantFeature.ProductionOutput, "kitoko"))
         assertFalse(hasFeature(TenantFeature.OutputBoxPallet, "kitoko"))
     }
 
@@ -27,12 +28,13 @@ class TenantFeatureTest {
     }
 
     @Test
-    fun `Element 4 menu gains production output and keeps the old production screen`() {
+    fun `Element 4 menu has no production output and keeps the old production screen`() {
         val screens = operatorHomeScreens("kitoko")
-        assertTrue(Screen.ProductionOutput in screens)
+        assertFalse(Screen.ProductionOutput in screens)
+        assertFalse(Screen.ProductionOutput in operatorHomeScreens("kitoko", includeAdminTestTools = true))
         assertTrue(Screen.Production in screens)
-        // Bugünkü Element 4 menüsünün geri kalanı aynen: yalnız yeni kutu eklendi.
-        assertEquals(setOf(Screen.ProductionOutput), screens - operatorHomeScreens("bade") - Screen.ProjectIssue)
+        // Element 4 menüsü DKC partisinden önceki haliyle aynı: BADE menüsü + Projeye Çıkış.
+        assertEquals(emptySet<Screen>(), screens - operatorHomeScreens("bade") - Screen.ProjectIssue)
         assertFalse(Screen.HierarchicalLP in screens)
     }
 

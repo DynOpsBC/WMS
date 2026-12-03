@@ -24,8 +24,10 @@ enum class TenantFeature {
 
 fun hasFeature(feature: TenantFeature, flavor: String = BuildConfig.FLAVOR): Boolean = when {
     flavor.equals("emu", ignoreCase = true) -> true
+    // Element 4 (4 Ara 2026, kullanıcı kararı): WMS'de üretim çıktısı kullanılmıyor; çıktı ShopFloor'dan girilir.
+    // Ekran koddan silinmedi; yeniden açmak için ProductionOutput -> true yeterli.
     flavor.equals("kitoko", ignoreCase = true) -> when (feature) {
-        TenantFeature.ProductionOutput -> true
+        TenantFeature.ProductionOutput -> false
         TenantFeature.OutputBoxPallet -> false
     }
     else -> false

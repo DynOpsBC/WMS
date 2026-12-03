@@ -370,7 +370,7 @@ internal fun isHomeTileEnabled(screen: Screen, connected: Boolean): Boolean =
 internal fun operatorHomeScreens(flavor: String, includeAdminTestTools: Boolean = false): Set<Screen> {
     // Projeye Çıkış (saha iş emri) yalnız Kitoko/Element4 menüsünde.
     val projectIssue = if (flavor.equals("kitoko", ignoreCase = true)) emptySet() else setOf(Screen.ProjectIssue)
-    // Üretim Çıktısı (DKC ekranı) yalnız özelliği açık müşterilerde: DKC ve Kitoko/Element4.
+    // Üretim Çıktısı (DKC ekranı) yalnız özelliği açık müşterilerde: DKC. Kitoko/Element4'te 4 Ara 2026'da kapatıldı.
     val productionOutput = if (hasFeature(TenantFeature.ProductionOutput, flavor)) emptySet() else setOf(Screen.ProductionOutput)
     return operatorHomeScreensBase(flavor, includeAdminTestTools) - projectIssue - productionOutput
 }
