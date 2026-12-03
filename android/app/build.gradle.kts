@@ -44,6 +44,7 @@ android {
     // Ücretsiz dağıtım kanalı: public GitHub Release içindeki sabit latest.json.
     // APK aynı release'de tutulur; uygulamaya GitHub hesabı/token gömülmez.
     buildConfigField("String", "UPDATE_MANIFEST_URL", "\"https://github.com/DynOpsBC/WMS/releases/latest/download/latest.json\"")
+    buildConfigField("boolean", "BRAND_DKC", "false")
     // El terminalleri ARM tabanlıdır. ML Kit'in x86/x86_64 yerel
     // kütüphaneleri gerçek cihazda hiç kullanılmıyor ve APK'yı yaklaşık
     // 12 MB şişiriyordu. ARM32 desteği eski terminaller için korunur.
@@ -91,34 +92,56 @@ android {
         "\"https://github.com/DynOpsBC/WMS/releases/download/android-bade-channel/latest.json\"",
       )
     }
+    // DKC uygulamasının aynısı Element 4'e (Kitoko kiracısı) de verilir: -PemuTarget=element4
+    // davranışı (flavor "emu") değiştirmez; kimlik, kiracı, kanal ve paket adı Kitoko'nunkiyle
+    // değişir, böylece sahadaki Kitoko uygulamasının üstüne güncelleme olarak kurulur.
     create("emu") {
+      val element4 = providers.gradleProperty("emuTarget").orNull == "element4"
       dimension = "tenant"
-      applicationIdSuffix = ".emu"
+      applicationIdSuffix = if (element4) ".kitoko" else ".emu"
       versionCode = customerVersionCode
       versionName = customerVersionName
-      versionNameSuffix = "-emu"
-      manifestPlaceholders["appLabel"] = "BCWMS EMU"
-      buildConfigField("String", "BC_CLIENT_ID", "\"9f9a9965-f358-4b0b-a89e-923f1d8b7a04\"")
-      buildConfigField("String", "BC_FALLBACK_TENANT", "\"9de3e840-2fae-4ffb-b690-2fca32956342\"")
-      buildConfigField("String", "BC_DEFAULT_ENVIRONMENT", "\"Sandbox1510\"")
-      // DKÇ tenant'ında şirket, ilk Microsoft girişinden sonra erişilebilir
-      // şirketlerden seçilir. Ortak CRONUS kimliğine sessizce düşülmez.
-      buildConfigField("String", "BC_DEFAULT_COMPANY_ID", "\"\"")
-      buildConfigField("String", "BC_DEFAULT_COMPANY_NAME", "\"My Company\"")
-      // EMU is also used against the DKÇ production environment. Keep the
-      // explicit environment/company selection, but do not reject Production
-      // before the authenticated BC discovery request is sent.
-      buildConfigField("boolean", "BC_ALLOW_PRODUCTION", "true")
-      buildConfigField("String", "TENANT_LABEL", "\"DKÇ / EMU\"")
-      buildConfigField("String", "LOGIN_EMAIL_HINT", "\"deniz@atesci.com\"")
-      buildConfigField("String", "LOGIN_DEFAULT_EMAIL", "\"deniz@atesci.com\"")
-      // EMU kendi manifestini izler; GitHub'ın genel latest yayını BADE'ye
-      // ait kalır ve iki farklı applicationId birbirine APK önermez.
-      buildConfigField(
-        "String",
-        "UPDATE_MANIFEST_URL",
-        "\"https://github.com/DynOpsBC/WMS/releases/download/android-emu-channel/latest.json\"",
-      )
+      versionNameSuffix = if (element4) "-element4" else "-emu"
+      manifestPlaceholders["appLabel"] = if (element4) "BCWMS Kitoko" else "BCWMS EMU"
+      buildConfigField("boolean", "BRAND_DKC", if (element4) "false" else "true")
+      if (element4) {
+        buildConfigField("String", "BC_CLIENT_ID", "\"8dbc8036-e191-4d8b-ad18-f987d5d499e1\"")
+        buildConfigField("String", "BC_FALLBACK_TENANT", "\"f270e8be-e7b0-4ac0-b34a-33014d34d994\"")
+        buildConfigField("String", "BC_DEFAULT_ENVIRONMENT", "\"Sand2010\"")
+        buildConfigField("String", "BC_DEFAULT_COMPANY_ID", "\"\"")
+        buildConfigField("String", "BC_DEFAULT_COMPANY_NAME", "\"Element 4 Dizayn Müh. End. A.Ş.\"")
+        buildConfigField("boolean", "BC_ALLOW_PRODUCTION", "true")
+        buildConfigField("String", "TENANT_LABEL", "\"Element 4\"")
+        buildConfigField("String", "LOGIN_EMAIL_HINT", "\"ornek@kitokogroup.com\"")
+        buildConfigField("String", "LOGIN_DEFAULT_EMAIL", "\"\"")
+        buildConfigField(
+          "String",
+          "UPDATE_MANIFEST_URL",
+          "\"https://github.com/DynOpsBC/WMS/releases/download/android-kitoko-channel/latest.json\"",
+        )
+      } else {
+        buildConfigField("String", "BC_CLIENT_ID", "\"9f9a9965-f358-4b0b-a89e-923f1d8b7a04\"")
+        buildConfigField("String", "BC_FALLBACK_TENANT", "\"9de3e840-2fae-4ffb-b690-2fca32956342\"")
+        buildConfigField("String", "BC_DEFAULT_ENVIRONMENT", "\"Sandbox1510\"")
+        // DKÇ tenant'ında şirket, ilk Microsoft girişinden sonra erişilebilir
+        // şirketlerden seçilir. Ortak CRONUS kimliğine sessizce düşülmez.
+        buildConfigField("String", "BC_DEFAULT_COMPANY_ID", "\"\"")
+        buildConfigField("String", "BC_DEFAULT_COMPANY_NAME", "\"My Company\"")
+        // EMU is also used against the DKÇ production environment. Keep the
+        // explicit environment/company selection, but do not reject Production
+        // before the authenticated BC discovery request is sent.
+        buildConfigField("boolean", "BC_ALLOW_PRODUCTION", "true")
+        buildConfigField("String", "TENANT_LABEL", "\"DKÇ / EMU\"")
+        buildConfigField("String", "LOGIN_EMAIL_HINT", "\"deniz@atesci.com\"")
+        buildConfigField("String", "LOGIN_DEFAULT_EMAIL", "\"deniz@atesci.com\"")
+        // EMU kendi manifestini izler; GitHub'ın genel latest yayını BADE'ye
+        // ait kalır ve iki farklı applicationId birbirine APK önermez.
+        buildConfigField(
+          "String",
+          "UPDATE_MANIFEST_URL",
+          "\"https://github.com/DynOpsBC/WMS/releases/download/android-emu-channel/latest.json\"",
+        )
+      }
     }
   }
 
