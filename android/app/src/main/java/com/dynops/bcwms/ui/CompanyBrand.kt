@@ -73,7 +73,7 @@ fun resolveCompanyBrand(companyName: String, flavor: String = ""): CompanyBrand 
     return when {
         // EMU/DKÇ ayrı müşteri paketidir; önceki kurulumdan taşınmış bir şirket
         // adı olsa dahi BADE/BS/PİM görseli göstermez, DKÇ kimliğini kullanır.
-        flavor.equals("emu", ignoreCase = true) && com.dynops.bcwms.BuildConfig.BRAND_DKC -> CompanyBrand.DKC
+        flavor.equals("emu", ignoreCase = true) -> CompanyBrand.DKC
         "DKC" in normalized || "DKÇ" in normalized -> CompanyBrand.DKC
         "BADE" in normalized -> CompanyBrand.BADE
         "PIM" in normalized -> CompanyBrand.PIM
