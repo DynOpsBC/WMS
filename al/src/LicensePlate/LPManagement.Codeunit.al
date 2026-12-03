@@ -688,6 +688,7 @@ codeunit 72040 "DOPSWHS LP Management"
         SourceBinInOtherLocation: Record Bin;
         TargetBin: Record Bin;
         MovementMgmt: Codeunit "DOPSWHS Movement Mgmt";
+        OutputPalletMgmt: Codeunit "DOPSWHS Output Pallet Mgmt";
         EffectiveUoM: Code[10];
         MovementQty: Decimal;
         SourceEntry: Record "Item Ledger Entry";
@@ -770,6 +771,12 @@ codeunit 72040 "DOPSWHS LP Management"
         OnAfterAddLine(LP, LPLine);
         if LPLine."Source Item Ledger Entry No." <> 0 then
             RefreshItemLedgerEntryLpReferences(LPLine."Source Item Ledger Entry No.");
+        // Üretim çıktısı (DKC'den, 4 Ara 2026): çıktı rafında kurulan LP, o raftan alan açık
+        // ÜRETİM ÇIKTISI yerleştirmesine bağlanır; Al/Koy çifti LP miktarına bölünür. Böylece
+        // Yerleştirme ekranında LP okutulunca miktar satırla tutar. Uygun yerleştirme yoksa
+        // hiçbir şey yapmaz; mal kabul yerleştirmelerine dokunmaz (yalnız kaynak = üretim emri).
+        OutputPalletMgmt.LinkLpToOutputPutAway(LP."No.", false);
+        LP.Get(LP."No.");
     end;
 
     /// <summary>
@@ -786,7 +793,9 @@ codeunit 72040 "DOPSWHS LP Management"
         SourceBin: Record Bin;
         TargetBin: Record Bin;
         MovementMgmt: Codeunit "DOPSWHS Movement Mgmt";
+        OutputPalletMgmt: Codeunit "DOPSWHS Output Pallet Mgmt";
         SourceBinCode: Code[20];
+        OpenPutAwayNo: Code[20];
         EffectiveUoM: Code[10];
         MovementQty: Decimal;
         TotalQty: Decimal;
@@ -802,6 +811,11 @@ codeunit 72040 "DOPSWHS LP Management"
         LP.TestField("Location Code");
         if TargetBinCode = '' then
             Error('%1 LP numarasını taşımak için hedef raf zorunludur.', LP."No.");
+
+        // Üretim çıktısı (DKC'den, 4 Ara 2026): açık üretim çıktısı yerleştirmesine bağlı LP
+        // serbest taşınırsa stok yerleştirmeyi atlar ve belge kaydedilemez hale gelir.
+        if OutputPalletMgmt.HasOpenOutputPutAwayLines(LP."No.", OpenPutAwayNo) then
+            Error('%1 LP numarası %2 yerleştirme belgesinde bekliyor. Bu LP''yi Yerleştirme ekranından taşıyın.', LP."No.", OpenPutAwayNo);
 
         // Toplu üretimde LP fiziksel bir rafa yerleştirilmeden hazırlanabilir.
         // İlk raf atamasında taşınacak stok bulunmadığı için depo hareketi

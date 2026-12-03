@@ -112,6 +112,28 @@ codeunit 72487 "DOPSWHS Output Pallet Mgmt"
     end;
 
     /// <summary>LP'nin açık yerleştirme satırı var mı (Hareket ekranı bu LP'yi taşıyamaz).</summary>
+    /// <summary>
+    /// Element 4 (4 Ara 2026): LP açık bir ÜRETİM ÇIKTISI yerleştirmesine bağlı mı? Mal kabul
+    /// yerleştirmeleri kapsam dışıdır (kaynak = üretim emri satırı); oradaki davranış değişmez.
+    /// </summary>
+    procedure HasOpenOutputPutAwayLines(LpNo: Code[20]; var PutAwayNo: Code[20]): Boolean
+    var
+        TakeLine: Record "Warehouse Activity Line";
+    begin
+        PutAwayNo := '';
+        if LpNo = '' then
+            exit(false);
+        TakeLine.SetRange("Activity Type", TakeLine."Activity Type"::"Put-away");
+        TakeLine.SetRange("Action Type", TakeLine."Action Type"::Take);
+        TakeLine.SetRange("Source Type", Database::"Prod. Order Line");
+        TakeLine.SetRange("LP No.", LpNo);
+        TakeLine.SetFilter("Qty. Outstanding", '>0');
+        if not TakeLine.FindFirst() then
+            exit(false);
+        PutAwayNo := TakeLine."No.";
+        exit(true);
+    end;
+
     procedure HasOpenPutAwayLines(LpNo: Code[20]; var PutAwayNo: Code[20]): Boolean
     var
         TakeLine: Record "Warehouse Activity Line";
