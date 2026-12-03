@@ -155,7 +155,10 @@ codeunit 72001 "DOPSWHS Quality Gate Mgmt"
     local procedure CheckWarehouseReceiptLine(var WarehouseReceiptLine: Record "Warehouse Receipt Line")
     var
         PurchaseLine: Record "Purchase Line";
+        PostingControlMgt: Codeunit "DOPSWHS Posting Control Mgt";
     begin
+        if not PostingControlMgt.PostingControlsEnabled() then
+            exit;
         if WarehouseReceiptLine.IsTemporary() then
             exit;
         // Checked here, before any source document is posted: with the default
@@ -180,7 +183,10 @@ codeunit 72001 "DOPSWHS Quality Gate Mgmt"
     local procedure CheckPurchaseOrderReceipt(var PurchHeader: Record "Purchase Header"; CommitIsSupressed: Boolean; WhseShip: Boolean; WhseReceive: Boolean; PreviewMode: Boolean; var ErrorMessageMgt: Codeunit "Error Message Management")
     var
         PurchaseLine: Record "Purchase Line";
+        PostingControlMgt: Codeunit "DOPSWHS Posting Control Mgt";
     begin
+        if not PostingControlMgt.PostingControlsEnabled() then
+            exit;
         if PurchHeader.IsTemporary() then
             exit;
         // Warehouse receipts are checked per line in CheckWarehouseReceiptLine.
@@ -521,6 +527,7 @@ codeunit 72001 "DOPSWHS Quality Gate Mgmt"
     local procedure CheckAssemblyFinalInspection(var AssemblyHeader: Record "Assembly Header")
     var
         QualityRule: Record "DOPSWHS Quality Rule";
+        PostingControlMgt: Codeunit "DOPSWHS Posting Control Mgt";
     begin
         if AssemblyHeader.IsTemporary() then
             exit;
@@ -528,6 +535,10 @@ codeunit 72001 "DOPSWHS Quality Gate Mgmt"
             exit;
         if not AssemblyGateEnabled() then
             exit;
+        // Assemble-to-order: posted by the sales shipment, so only checked when the posting controls are on.
+        if AssemblyHeader.IsAsmToOrder() then
+            if not PostingControlMgt.PostingControlsEnabled() then
+                exit;
         if not FindRule(Enum::"DOPSWHS Quality Rule Source"::"Assembly Output", AssemblyHeader."Location Code", AssemblyHeader."Item No.", '', QualityRule) then
             exit;
         CheckFinalInspection(AssemblyHeader);

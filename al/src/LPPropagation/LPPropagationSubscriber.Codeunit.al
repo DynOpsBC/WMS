@@ -85,6 +85,7 @@ codeunit 72428 "DOPSWHS LP Propagation"
     var
         PostedWhseShipmentLine: Record "Posted Whse. Shipment Line";
         ItemLedgerEntry: Record "Item Ledger Entry";
+        PostingControlMgt: Codeunit "DOPSWHS Posting Control Mgt";
     begin
         if PostedWhseShipmentNo = '' then
             exit;
@@ -94,14 +95,17 @@ codeunit 72428 "DOPSWHS LP Propagation"
         if not PostedWhseShipmentLine.FindSet() then
             exit;
         repeat
-            if not FindPostedSourceSaleEntries(PostedWhseShipmentLine, ItemLedgerEntry) then
-                Error(
-                    '%1 kayıtlı ambar sevkiyat satırı için satış stok hareketi bulunamadı. LP %2 düşürülmedi.',
-                    PostedWhseShipmentLine."No.", PostedWhseShipmentLine."LP No.");
-            repeat
-                ReconcileSalesEntry(ItemLedgerEntry, PostedWhseShipmentLine."LP No.", true);
-                StampSalesShipmentLine(ItemLedgerEntry, PostedWhseShipmentLine."LP No.", PostedWhseShipmentLine.SSCC);
-            until ItemLedgerEntry.Next() = 0;
+            if not FindPostedSourceSaleEntries(PostedWhseShipmentLine, ItemLedgerEntry) then begin
+                // Posting control (off by default): without it the line is skipped instead of stopping the posting.
+                if PostingControlMgt.PostingControlsEnabled() then
+                    Error(
+                        '%1 kayıtlı ambar sevkiyat satırı için satış stok hareketi bulunamadı. LP %2 düşürülmedi.',
+                        PostedWhseShipmentLine."No.", PostedWhseShipmentLine."LP No.");
+            end else
+                repeat
+                    ReconcileSalesEntry(ItemLedgerEntry, PostedWhseShipmentLine."LP No.", true);
+                    StampSalesShipmentLine(ItemLedgerEntry, PostedWhseShipmentLine."LP No.", PostedWhseShipmentLine.SSCC);
+                until ItemLedgerEntry.Next() = 0;
         until PostedWhseShipmentLine.Next() = 0;
     end;
 
@@ -836,6 +840,7 @@ codeunit 72428 "DOPSWHS LP Propagation"
     var
         ItemLedgerEntry: Record "Item Ledger Entry";
         PostedShptLine: Record "Sales Shipment Line";
+        PostingControlMgt: Codeunit "DOPSWHS Posting Control Mgt";
         PreferredLpNo: Code[20];
         HintLpNo: Code[20];
         AmbiguousLp: Boolean;
@@ -855,22 +860,25 @@ codeunit 72428 "DOPSWHS LP Propagation"
                 // Warehouse Shipment Line instead of trusting that advisory
                 // argument; this still runs before the inventory commit.
                 PreferredLpNo := ResolveWarehouseShipmentLp(PostedShptLine, ItemLedgerEntry, AmbiguousLp);
-                if AmbiguousLp then
-                    Error(
-                        '%1 maddesi, lot %2 için sevkiyatta birden fazla LP seçilmiş. LP miktarları güvenli biçimde düşürülemedi.',
-                        ItemLedgerEntry."Item No.", ItemLedgerEntry."Lot No.");
-                if PreferredLpNo <> '' then
-                    ReconcileSalesEntry(ItemLedgerEntry, PreferredLpNo, true)
-                else begin
-                    // No operator-selected LP on the shipment line. An LP stamped
-                    // earlier (item-journal heuristic or posted line) is only a
-                    // preference: the registered pick decides which pallet(s)
-                    // were physically taken.
-                    HintLpNo := ItemLedgerEntry."DOPSWHS LP No.";
-                    if HintLpNo = '' then
-                        HintLpNo := PostedShptLine."DOPSWHS LP No.";
-                    ReconcileSalesEntryFromPick(ItemLedgerEntry, PostedShptLine, HintLpNo);
-                end;
+                if AmbiguousLp then begin
+                    // Posting control (off by default): without it an ambiguous LP is left unreconciled instead of stopping the shipment.
+                    if PostingControlMgt.PostingControlsEnabled() then
+                        Error(
+                            '%1 maddesi, lot %2 için sevkiyatta birden fazla LP seçilmiş. LP miktarları güvenli biçimde düşürülemedi.',
+                            ItemLedgerEntry."Item No.", ItemLedgerEntry."Lot No.");
+                end else
+                    if PreferredLpNo <> '' then
+                        ReconcileSalesEntry(ItemLedgerEntry, PreferredLpNo, true)
+                    else begin
+                        // No operator-selected LP on the shipment line. An LP stamped
+                        // earlier (item-journal heuristic or posted line) is only a
+                        // preference: the registered pick decides which pallet(s)
+                        // were physically taken.
+                        HintLpNo := ItemLedgerEntry."DOPSWHS LP No.";
+                        if HintLpNo = '' then
+                            HintLpNo := PostedShptLine."DOPSWHS LP No.";
+                        ReconcileSalesEntryFromPick(ItemLedgerEntry, PostedShptLine, HintLpNo);
+                    end;
             end;
         until ItemLedgerEntry.Next() = 0;
     end;
@@ -959,6 +967,7 @@ codeunit 72428 "DOPSWHS LP Propagation"
         Item: Record Item;
         ItemUoM: Record "Item Unit of Measure";
         LPManagement: Codeunit "DOPSWHS LP Management";
+        PostingControlMgt: Codeunit "DOPSWHS Posting Control Mgt";
         RequiredBaseQty: Decimal;
         AvailableBaseQty: Decimal;
         QtyPerUoM: Decimal;
@@ -1024,22 +1033,33 @@ codeunit 72428 "DOPSWHS LP Propagation"
         // No matching active LP means a direct shipment came from loose stock.
         if (MatchingLineCount = 0) and (not RequirePreferredLp) then
             exit;
-        if MatchingLineCount = 0 then
-            Error(
-                '%1 LP numarasında %2 maddesi, lot %3 için sevk edilebilir satır bulunamadı.',
-                PreferredLpNo, ItemLedgerEntry."Item No.", ItemLedgerEntry."Lot No.");
+        // Posting control (off by default): without it the strict LP checks below leave the LP
+        // unchanged instead of stopping the sales shipment.
+        if MatchingLineCount = 0 then begin
+            if PostingControlMgt.PostingControlsEnabled() then
+                Error(
+                    '%1 LP numarasında %2 maddesi, lot %3 için sevk edilebilir satır bulunamadı.',
+                    PreferredLpNo, ItemLedgerEntry."Item No.", ItemLedgerEntry."Lot No.");
+            exit;
+        end;
         // Several matching lines on ONE pallet are not ambiguous: LP Management
         // never merges lines, so the same item+lot can sit on two lines (two
         // receipts, or PCS and BOX). Consume them in line order. Only lines
         // spread over different pallets stop the shipment.
-        if MatchingLpCount > 1 then
-            Error(
-                '%1 maddesi, lot %2 için birden fazla LP eşleşti. Yanlış LP miktarının düşmemesi için sevkiyat durduruldu.',
-                ItemLedgerEntry."Item No.", ItemLedgerEntry."Lot No.");
-        if TotalAvailableBaseQty + QtyTolerance() < RequiredBaseQty then
-            Error(
-                '%1 LP numarasında sevk için yeterli miktar yoktur. LP miktarı: %2, sevk miktarı: %3.',
-                CandidateLPNo, TotalAvailableBaseQty, RequiredBaseQty);
+        if MatchingLpCount > 1 then begin
+            if PostingControlMgt.PostingControlsEnabled() then
+                Error(
+                    '%1 maddesi, lot %2 için birden fazla LP eşleşti. Yanlış LP miktarının düşmemesi için sevkiyat durduruldu.',
+                    ItemLedgerEntry."Item No.", ItemLedgerEntry."Lot No.");
+            exit;
+        end;
+        if TotalAvailableBaseQty + QtyTolerance() < RequiredBaseQty then begin
+            if PostingControlMgt.PostingControlsEnabled() then
+                Error(
+                    '%1 LP numarasında sevk için yeterli miktar yoktur. LP miktarı: %2, sevk miktarı: %3.',
+                    CandidateLPNo, TotalAvailableBaseQty, RequiredBaseQty);
+            exit;
+        end;
 
         if MatchingLineCount = 1 then
             LPManagement.ConsumeLineForShipment(

@@ -531,6 +531,14 @@ table 72000 "DOPSWHS Setup"
             DataClassification = CustomerContent;
             InitValue = false;
         }
+        // Kitoko 17-wms 1.14.4.3'ten taşındı. Orada alan 630'du; bu hatta 630 = LP Label Hide Contents
+        // olduğu için 631'e alındı. Satış/satınalma kayıt kontrolleri için ana anahtar, varsayılan kapalı.
+        field(631; "Enforce Posting Controls"; Boolean)
+        {
+            Caption = 'Enforce Sales/Purch. Posting Controls';
+            ToolTip = 'Açık olduğunda satış/satınalma belgelerinin serbest bırakma ve nakil (post) sırasında özel kontroller çalışır. Kapalıyken (varsayılan) kontroller atlanır.';
+            DataClassification = CustomerContent;
+        }
     }
 
     keys

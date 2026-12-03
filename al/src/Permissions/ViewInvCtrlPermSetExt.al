@@ -14,6 +14,7 @@ permissionsetextension 72002 "DOPSWHS-VIEW Inv Ctrl" extends "DOPSWHS-VIEW"
         page "DOPSWHS Inventory Approvers" = X,
         page "DOPSWHS Cycle Count Plan" = X,
         codeunit "DOPSWHS Quality Lot Hold" = X,
+        codeunit "DOPSWHS Posting Control Mgt" = X,
         codeunit "DOPSWHS Quality Decision Mgmt" = X,
         codeunit "DOPSWHS Cycle Count Mgmt" = X;
 }

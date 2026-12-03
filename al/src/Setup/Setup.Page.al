@@ -118,6 +118,15 @@ page 72061 "DOPSWHS Setup"
                     ToolTip = 'Terminaldeki MTE Yazdır bu raporu çalıştırır. BADE''de 60150 seçiliyse terminal için ayrı 60298 LP raporu kullanılır; 60150''nin BC düzeni değişmez. 0 = BCWMS''in kendi MTE raporu.';
                 }
             }
+            group(PostingControls)
+            {
+                Caption = 'Posting Controls';
+                field("Enforce Posting Controls"; Rec."Enforce Posting Controls")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açık olduğunda satış/satınalma belgelerinin serbest bırakma ve nakil (post) sırasında özel kontroller çalışır. Kapalıyken (varsayılan) kontroller atlanır.';
+                }
+            }
             // Kitoko (Kas 2026): quality & inventory control (KIT-009, KIT-010,
             // INV-009, INV-010, KIT-014, KIT-015). All switches default to off.
             group(QualityInventoryControl)

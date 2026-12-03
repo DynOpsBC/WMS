@@ -24,6 +24,7 @@ permissionset 72000 "DOPSWHS-INV-CTRL"
         page "DOPSWHS Cycle Count Plan" = X,
         codeunit "DOPSWHS Quality Gate Mgmt" = X,
         codeunit "DOPSWHS Quality Lot Hold" = X,
+        codeunit "DOPSWHS Posting Control Mgt" = X,
         codeunit "DOPSWHS Quality Decision Mgmt" = X,
         codeunit "DOPSWHS Count Tolerance Mgmt" = X,
         codeunit "DOPSWHS Cycle Count Mgmt" = X,
