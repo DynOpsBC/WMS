@@ -31,6 +31,9 @@ object TerminalLayoutCatalog {
         // Kitoko (22 Eki 2026): İlk Sayım kutusu (yalnız Kitoko menüsünde).
         Triple("FirstCount", "FIRST_COUNT", 115),
         Triple("Production", "PRODUCTION", 120),
+        // Element 4 (3 Ara 2026): DKC Üretim Çıktısı ekranı. Bu anahtarı bilmeyen eski BC
+        // yerleşiminde kutu gizlenmez, varsayılan sırasında (Üretim'in arkası) görünür.
+        Triple("ProductionOutput", "PRODUCTION_OUTPUT", 125),
         Triple("Subcontracting", "SUBCONTRACTING", 130),
         Triple("Assembly", "ASSEMBLY", 140),
         Triple("Quality", "QUALITY", 150),

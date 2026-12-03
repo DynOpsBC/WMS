@@ -14,6 +14,7 @@ class ProductionAccessTest {
 
     private val restricted = setOf(
         Screen.Shipping, Screen.Packing, Screen.Picking, Screen.Production, Screen.ProjectIssue,
+        Screen.ProductionOutput,
     )
 
     @Test fun `receiving and put-away are open to every production operator`() {
@@ -25,6 +26,19 @@ class ProductionAccessTest {
     @Test fun `label screen is open to every production operator`() {
         // Kitoko (19 Eki 2026): Etiket Çıkar stok değiştirmez; yönetici kapısı yok.
         assertTrue(productionScreenAllowed(Screen.Labels, "Production", manager = false))
+    }
+
+    @Test fun `production output follows the production screen rule`() {
+        // Element 4 (3 Ara 2026): canlıda yalnız yönetici, diğer ortamlarda herkes.
+        assertFalse(productionScreenAllowed(Screen.ProductionOutput, "Production", manager = false))
+        assertTrue(productionScreenAllowed(Screen.ProductionOutput, "Production", manager = true))
+        for (environment in listOf("Sand2010", "PreProd_Sandbox")) {
+            assertTrue(productionScreenAllowed(Screen.ProductionOutput, environment, manager = false))
+        }
+        for (manager in listOf(false, true)) {
+            assertEquals(productionScreenAllowed(Screen.Production, "Production", manager),
+                productionScreenAllowed(Screen.ProductionOutput, "Production", manager))
+        }
     }
 
     @Test fun `production operators can access only operations already rolled out`() {

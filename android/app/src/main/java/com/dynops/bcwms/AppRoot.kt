@@ -99,6 +99,8 @@ enum class Screen(val title: String) {
     // Kitoko/Element4 #3338 (11 Kas 2026): saha iş emrine (projeye) malzeme çıkışı.
     ProjectIssue("Projeye Çıkış"),
     Production("Üretim"),
+    // Element 4 (3 Ara 2026): DKC'nin Üretim Çıktısı ekranı; eski Üretim ekranı açık kalır.
+    ProductionOutput("Üretim Çıktısı"),
     Subcontracting("Fason İşlemler"),
     Assembly("Montaj"),
     DirectedMove("Taşıma İşleri"),
@@ -317,6 +319,10 @@ fun AppRoot() {
                 Screen.Shipping -> ShippingModule()
                 Screen.ProjectIssue -> com.dynops.bcwms.feature.ProjectIssueModule()
                 Screen.Production -> ProductionModule()
+                // Özelliği kapalı müşteride (BADE) menüde yoktur; yine de açılmaz.
+                Screen.ProductionOutput ->
+                    if (hasFeature(TenantFeature.ProductionOutput)) com.dynops.bcwms.feature.ProductionOutputModule()
+                    else LaunchedEffect(Unit) { screen = Screen.Home }
                 Screen.Subcontracting -> SubcontractingModule()
                 Screen.Assembly -> AssemblyModule()
                 Screen.DirectedMove -> DirectedMoveModule()
@@ -364,7 +370,9 @@ internal fun isHomeTileEnabled(screen: Screen, connected: Boolean): Boolean =
 internal fun operatorHomeScreens(flavor: String, includeAdminTestTools: Boolean = false): Set<Screen> {
     // Projeye Çıkış (saha iş emri) yalnız Kitoko/Element4 menüsünde.
     val projectIssue = if (flavor.equals("kitoko", ignoreCase = true)) emptySet() else setOf(Screen.ProjectIssue)
-    return operatorHomeScreensBase(flavor, includeAdminTestTools) - projectIssue
+    // Üretim Çıktısı (DKC ekranı) yalnız özelliği açık müşterilerde: DKC ve Kitoko/Element4.
+    val productionOutput = if (hasFeature(TenantFeature.ProductionOutput, flavor)) emptySet() else setOf(Screen.ProductionOutput)
+    return operatorHomeScreensBase(flavor, includeAdminTestTools) - projectIssue - productionOutput
 }
 
 private fun operatorHomeScreensBase(flavor: String, includeAdminTestTools: Boolean): Set<Screen> {
@@ -488,6 +496,7 @@ private val HomeCategories = listOf(
     )),
     HomeCategory("Üretim", Color(0xFFE2873B), listOf(
         HomeTile(Screen.Production, WmsGlyph.PRODUCTION, "Üretim", "Tüketim ve üretim çıkışı kaydet"),
+        HomeTile(Screen.ProductionOutput, WmsGlyph.PRODUCTION_OUTPUT, "Üretim Çıktısı", "Emri seç, çıkan miktarı bildir, etiketini bas"),
         HomeTile(Screen.Subcontracting, WmsGlyph.SUBCONTRACTING, "Fason İşlemler", "Fasona sevk ve referansla teslim alma"),
         HomeTile(Screen.Assembly, WmsGlyph.ASSEMBLY, "Montaj", "Montaj emrinin sarf ve çıktıları"),
     )),

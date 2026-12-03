@@ -195,8 +195,10 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
         // Yetmezse çıktı da kaydedilmez (tek işlem).
         // Element 4: yalnız Kurulum'daki "Çıktıyla Birlikte Bileşenleri Tüket" açıkken (varsayılan kapalı).
         Setup.SetLoadFields("Auto Consume On Output");
-        if Setup.Get() and Setup."Auto Consume On Output" then
+        if Setup.Get() and Setup."Auto Consume On Output" then begin
             AutoConsumeComponents(Line, Request, ExpectedBase, RemainingBeforeBase);
+            Request."Components Consumed" := true;
+        end;
         Request."Quantity (Base)" := TotalBase;
         Request.Completed := true;
         Request.Modify(true);
@@ -527,6 +529,7 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
         Result.Add('entryNo', Request."Item Ledger Entry No.");
         Result.Add('quantityBase', Request."Quantity (Base)");
         Result.Add('baseUnitOfMeasure', Request."Base Unit of Measure");
+        Result.Add('componentsConsumed', Request."Components Consumed");
         Result.WriteTo(TextResult);
         exit(TextResult);
     end;

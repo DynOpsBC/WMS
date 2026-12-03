@@ -30,6 +30,9 @@ table 72234 "DOPSWHS Prod Output Request"
         field(24; "Starting Time"; Time) { }
         field(25; "Ending Time"; Time) { }
         field(26; "Run Time (Minutes)"; Decimal) { DecimalPlaces = 0 : 5; }
+        // Element 4: bu bildirimde bileşenler de tüketildi mi (Kurulum "Çıktıyla Birlikte Bileşenleri Tüket").
+        // DKC alanları 1'den sıralı gittiği için çakışmasın diye 50.
+        field(50; "Components Consumed"; Boolean) { }
     }
     keys { key(PK; "Request ID") { Clustered = true; } }
     trigger OnDelete()

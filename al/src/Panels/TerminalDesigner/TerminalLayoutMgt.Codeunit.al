@@ -122,6 +122,7 @@ codeunit 72384 "DOPSWHS Terminal Layout Mgt"
         AddTile('İç Operasyon', 'COUNT_V2', 'Sayım V2', 'QR okutarak sıfırdan sayım yap', 110, 'BIN', '', false);
         AddTile('İç Operasyon', 'FIRST_COUNT', 'İlk Sayım', 'Sadece madde okut, adet gir', 115, '', '', false);
         AddTile('Üretim', 'PRODUCTION', 'Üretim', 'Tüketim ve üretim çıkışı kaydet', 120, 'LOT', '', false);
+        AddTile('Üretim', 'PRODUCTION_OUTPUT', 'Üretim Çıktısı', 'Emri seç, çıkan miktarı bildir, etiketini bas', 125, 'LOT', '', false);
         AddTile('Üretim', 'SUBCONTRACTING', 'Fason İşlemler', 'Fasona sevk ve referansla teslim alma', 130, '', '', false);
         AddTile('Üretim', 'ASSEMBLY', 'Montaj', 'Montaj emrinin sarf ve çıktıları', 140, '', '', false);
         AddTile('Kalite', 'QUALITY', 'Kalite Denetimi', 'Kontrol sonuçlarını değerlendir', 150, '', '', false);

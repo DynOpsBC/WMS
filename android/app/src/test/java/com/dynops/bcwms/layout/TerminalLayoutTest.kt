@@ -150,6 +150,27 @@ class TerminalLayoutTest {
     }
 
     @Test
+    fun productionOutputTileKeepsItsDefaultPlaceWhenTheBcLayoutDoesNotKnowIt() {
+        // Element 4 (3 Ara 2026): eski BC kataloğunda PRODUCTION_OUTPUT yok; kutu kaybolmaz,
+        // varsayılan sırasında (Üretim'in hemen arkası) görünür. Yeni BC gizleyip adlandırabilir.
+        val tiles = listOf(Tile("Production", "Üretim"), Tile("ProductionOutput", "Üretim Çıktısı"),
+            Tile("Subcontracting", "Fason İşlemler"), Tile("Assembly", "Montaj"))
+        assertEquals("PRODUCTION_OUTPUT", TerminalLayoutCatalog.tileKey("ProductionOutput"))
+        assertEquals(125, TerminalLayoutCatalog.defaultTileSort("PRODUCTION_OUTPUT"))
+        val oldBc = TerminalLayout.parse(layoutJson(
+            """{"screen":"HOME","key":"PRODUCTION","visible":true,"sort":120}""",
+            """{"screen":"HOME","key":"SUBCONTRACTING","visible":true,"sort":130}""",
+            """{"screen":"HOME","key":"ASSEMBLY","visible":false,"sort":140}""",
+        ))!!
+        assertEquals(listOf("Production", "ProductionOutput", "Subcontracting"), applyHomeLayout(tiles, oldBc, ::keyOf).map { it.screenName })
+        val hidden = TerminalLayout.parse(layoutJson("""{"screen":"HOME","key":"PRODUCTION_OUTPUT","visible":false,"sort":125}"""))!!
+        assertEquals(listOf("Production", "Subcontracting", "Assembly"), applyHomeLayout(tiles, hidden, ::keyOf).map { it.screenName })
+        val renamed = TerminalLayout.parse(layoutJson("""{"screen":"HOME","key":"PRODUCTION_OUTPUT","visible":true,"sort":110,"label":"Çıktı Bildir"}"""))!!
+        assertEquals("ProductionOutput", applyHomeLayout(tiles, renamed, ::keyOf).first().screenName)
+        assertEquals("Çıktı Bildir", renamed.label(home, "PRODUCTION_OUTPUT"))
+    }
+
+    @Test
     fun catalogKeysMatchBusinessCentral() {
         val al = File("../../al/src/Panels/TerminalDesigner/TerminalLayoutMgt.Codeunit.al")
         assumeTrue("AL kaynağı bu çalışma dizininde yok", al.exists())

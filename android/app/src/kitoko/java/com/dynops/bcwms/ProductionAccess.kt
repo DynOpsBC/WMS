@@ -13,6 +13,8 @@ internal val ProductionManagerOnlyScreens = setOf(
     Screen.Shipping, Screen.Packing, Screen.Picking, Screen.Production,
     // Kitoko/Element4 #3338: stok düşen yeni ekran canlıda önce yöneticilere açılır.
     Screen.ProjectIssue,
+    // Element 4 (3 Ara 2026): Üretim Çıktısı, Üretim ekranıyla aynı kurala bağlıdır.
+    Screen.ProductionOutput,
 )
 
 internal fun productionScreenAllowed(screen: Screen, environment: String, manager: Boolean): Boolean =
