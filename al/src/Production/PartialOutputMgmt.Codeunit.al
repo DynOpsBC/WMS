@@ -224,7 +224,10 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
     var
         Ref: RecordRef;
         Filters: Codeunit "DOPSWHS App Role Filter Mgmt";
+        TerminalSend: Codeunit "DOPSWHS Terminal Send";
     begin
+        // Hazırlık ve nakil aynı kapıdan geçer: geri alınan emir araya girse de kaydedilmez.
+        TerminalSend.CheckSent(OrderNo);
         Line.Reset();
         Line.LockTable();
         Line.FilterGroup(2);
