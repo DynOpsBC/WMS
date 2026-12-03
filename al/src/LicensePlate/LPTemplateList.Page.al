@@ -23,6 +23,7 @@ page 72071 "DOPSWHS LP Template List"
                 field("No. Series"; Rec."No. Series") { ApplicationArea = All; }
                 field("Allow Mixed Items"; Rec."Allow Mixed Items") { ApplicationArea = All; }
                 field("Allow Mixed Lots"; Rec."Allow Mixed Lots") { ApplicationArea = All; }
+                field("Label Copies"; Rec."Label Copies") { ApplicationArea = All; ToolTip = 'Terminalin Üretim Çıktısı ekranında bu şablonla açılan LP için önerilen etiket kopya sayısı.'; }
             }
         }
     }

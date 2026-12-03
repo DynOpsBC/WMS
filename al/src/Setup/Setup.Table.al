@@ -539,6 +539,34 @@ table 72000 "DOPSWHS Setup"
             ToolTip = 'Açık olduğunda satış/satınalma belgelerinin serbest bırakma ve nakil (post) sırasında özel kontroller çalışır. Kapalıyken (varsayılan) kontroller atlanır.';
             DataClassification = CustomerContent;
         }
+        // DKC hattından Element 4'e taşınan üretim özellikleri (3 Ara 2026). 640 ve 641 DKC ile aynı
+        // ID'dedir; 642 ve 643 Element 4'te bu özelliklerin kendiliğinden devreye girmemesi içindir.
+        // Hepsi varsayılan kapalı: açılmadıkça Element 4'ün bugünkü davranışı değişmez.
+        field(640; "Output Times Required"; Boolean)
+        {
+            Caption = 'Üretim Çıktısında Süre Zorunlu';
+            DataClassification = CustomerContent;
+        }
+        field(641; "Terminal Send Required"; Boolean)
+        {
+            Caption = 'Üretim Emri Terminale Gönderilmeli', Locked = true;
+            DataClassification = CustomerContent;
+        }
+        field(642; "Activity Log Enabled"; Boolean)
+        {
+            Caption = 'WMS İşlem Günlüğü', Locked = true;
+            DataClassification = CustomerContent;
+        }
+        field(644; "Auto Consume On Output"; Boolean)
+        {
+            Caption = 'Çıktıyla Birlikte Bileşenleri Tüket', Locked = true;
+            DataClassification = CustomerContent;
+        }
+        field(643; "LP Reconcile Rules"; Boolean)
+        {
+            Caption = 'LP Atama ve Lot Fazlası Düzeltmesi', Locked = true;
+            DataClassification = CustomerContent;
+        }
     }
 
     keys

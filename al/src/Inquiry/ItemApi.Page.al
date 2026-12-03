@@ -147,6 +147,18 @@ page 72086 "DOPSWHS Item API"
         exit(Dispatcher.PrintItemLabels(Item, printerId, 1));
     end;
 
+    /// <summary>
+    /// Element 4 (3 Ara 2026, DKC ile aynı uç): terminalin Üretim Çıktısı ekranından üretim
+    /// etiketi (ürün, lot, miktar, üretim emri).
+    /// </summary>
+    [ServiceEnabled]
+    procedure printProductionLabels(rowsJson: Text; printerId: Code[50]): Integer
+    var
+        Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
+    begin
+        exit(Dispatcher.PrintProductionItemLabels(rowsJson, printerId));
+    end;
+
     /// <summary>Kitoko terminal: prints the QR-only ETIKETV2 item layout.</summary>
     [ServiceEnabled]
     procedure printLabelsV2(itemNosJson: Text; printerId: Code[50]): Integer

@@ -350,6 +350,148 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         exit(50);
     end;
 
+    // Element 4 (3 Ara 2026, DKC'den uyarlandı): terminalin Üretim Çıktısı ekranından basılan
+    // ürün etiketi. Satırlar terminalden gelir (ürün, lot, miktar metni, emir no, tarih, adet).
+    // Element 4'ün etiket tuvaliyle çizilir; etiket Türkçedir (DKC'deki İngilizce düzen alınmadı).
+    procedure PrintProductionItemLabels(RowsJson: Text; PrinterId: Code[50]): Integer
+    var
+        Printer: Record "DOPSWHS Printer";
+        Zpl: Text;
+        SourceDoc: Code[50];
+        Count: Integer;
+    begin
+        if StrLen(PrinterId) <= MaxStrLen(Printer.Code) then
+            if Printer.Get(PrinterId) then
+                if Printer.Format <> Printer.Format::ZPL then
+                    Error('Üretim etiketleri için ZPL etiket yazıcısı seçin.');
+        Zpl := BuildProductionItemLabels(RowsJson, Count, SourceDoc);
+        EnqueueZpl(SourceDoc, Zpl, PrinterId, 1, Enum::"DOPSWHS IWX Report Usage"::Item, 'Production item labels');
+        exit(Count);
+    end;
+
+    procedure BuildProductionItemLabels(RowsJson: Text; var Count: Integer; var SourceDoc: Code[50]): Text
+    var
+        Item: Record Item;
+        Rows: JsonArray;
+        Token: JsonToken;
+        Row: JsonObject;
+        ItemNo: Text;
+        LotNo: Text;
+        QtyText: Text;
+        OrderNo: Text;
+        DateText: Text;
+        Copies: Integer;
+        RowNo: Integer;
+        i: Integer;
+        Label: Text;
+        Zpl: Text;
+    begin
+        Count := 0;
+        SourceDoc := 'ÜRETİM';
+        if not Rows.ReadFrom(RowsJson) then
+            Error('Etiket satırları okunamadı.');
+        if Rows.Count() = 0 then
+            Error('Yazdırılacak etiket yok.');
+        foreach Token in Rows do begin
+            RowNo += 1;
+            if not Token.IsObject() then
+                Error('Etiket satırı %1 geçersiz.', RowNo);
+            Row := Token.AsObject();
+            ItemNo := ProductionRowText(Row, 'itemNo', 20, RowNo, true);
+            if not Item.Get(ItemNo) then
+                Error('Etiket satırı %1: %2 ürünü bulunamadı.', RowNo, ItemNo);
+            LotNo := ProductionRowText(Row, 'lotNo', 50, RowNo, false);
+            QtyText := ProductionRowText(Row, 'quantityText', 30, RowNo, true);
+            OrderNo := ProductionRowText(Row, 'receiptNo', 20, RowNo, false);
+            DateText := ProductionRowText(Row, 'dateText', 20, RowNo, false);
+            Copies := ProductionRowInteger(Row, 'copies', RowNo);
+            if (Copies < 1) or (Copies > LabelsPerJob()) then
+                Error('Etiket satırı %1: adet 1 ile %2 arasında olmalı.', RowNo, LabelsPerJob());
+            if Count + Copies > LabelsPerJob() then
+                Error('Tek seferde en fazla %1 etiket gönderilebilir.', LabelsPerJob());
+            if (RowNo = 1) and (OrderNo <> '') then
+                SourceDoc := CopyStr(OrderNo, 1, MaxStrLen(SourceDoc));
+            Label := BuildProductionItemZpl(Item, LotNo, QtyText, OrderNo, DateText);
+            for i := 1 to Copies do
+                Zpl += Label;
+            Count += Copies;
+        end;
+        exit(Zpl);
+    end;
+
+    local procedure BuildProductionItemZpl(var Item: Record Item; LotNo: Text; QtyText: Text; OrderNo: Text; DateText: Text): Text
+    var
+        Canvas: Codeunit "DOPSWHS Label Canvas";
+        Lines: List of [Text];
+        Line: Text;
+        QrData: Text;
+        BarData: Text;
+        Zpl: Text;
+        X: Integer;
+        ColumnWidth: Integer;
+        Y: Integer;
+        NoFont: Integer;
+        NoWidth: Integer;
+    begin
+        Canvas.Init();
+        // Lotlu etiketin QR'ı lotu da taşır: terminal okutunca ürün ve lot birlikte dolar.
+        QrData := Item."No.";
+        if LotNo <> '' then
+            QrData := 'MADDE KODU=' + Item."No." + '; LOT NO=' + LotNo;
+        Zpl := Canvas.Frame('ÜRETİM', DateText, QrData, '', X, ColumnWidth, Y);
+        NoFont := Canvas.FitFontMeasured(Item."No.", ColumnWidth, Canvas.ItemNoFont(), Canvas.SmallFont());
+        NoWidth := Canvas.FitFontMeasured(Item."No.", ColumnWidth, NoFont, 10);
+        Zpl += Canvas.WriteSized(X, Y, NoFont, NoWidth, ColumnWidth, Item."No.");
+        Y += NoFont + 6;
+        Canvas.WrapText(Item.Description, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont()), 1, Lines);
+        foreach Line in Lines do begin
+            Zpl += Canvas.Write(X, Y, Canvas.NormalFont(), ColumnWidth, Line);
+            Y += Canvas.NormalFont() + 6;
+        end;
+        if LotNo <> '' then begin
+            Zpl += Canvas.Write(X, Y, Canvas.NormalFont(), ColumnWidth, CopyStr('LOT: ' + LotNo, 1, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont())));
+            Y += Canvas.NormalFont() + 6;
+        end;
+        Zpl += Canvas.Write(X, Y, Canvas.QtyFont(), ColumnWidth, CopyStr(QtyText, 1, Canvas.MaxChars(ColumnWidth, Canvas.QtyFont())));
+        Y += Canvas.QtyFont() + 6;
+        if OrderNo <> '' then begin
+            Zpl += Canvas.Write(X, Y, Canvas.SmallFont(), ColumnWidth, CopyStr('EMİR: ' + OrderNo, 1, Canvas.MaxChars(ColumnWidth, Canvas.SmallFont())));
+            Y += Canvas.SmallFont() + 6;
+        end;
+        BarData := LotNo;
+        if BarData = '' then
+            BarData := Item."No.";
+        Zpl += Canvas.Code128(X, Y, Canvas.BarHeightToBottom(Y, true), BarData, ColumnWidth, true);
+        exit(Zpl + Canvas.Finish());
+    end;
+
+    local procedure ProductionRowText(Row: JsonObject; Name: Text; MaxLength: Integer; RowNo: Integer; Required: Boolean): Text
+    var
+        Value: JsonToken;
+        Result: Text;
+    begin
+        if Row.Get(Name, Value) then
+            if Value.IsValue() then
+                if not Value.AsValue().IsNull() then
+                    Result := DelChr(Value.AsValue().AsText(), '<>', ' ');
+        if Required and (Result = '') then
+            Error('Etiket satırı %1: %2 eksik.', RowNo, Name);
+        if StrLen(Result) > MaxLength then
+            Error('Etiket satırı %1: %2 en fazla %3 karakter olabilir.', RowNo, Name, MaxLength);
+        exit(Result);
+    end;
+
+    local procedure ProductionRowInteger(Row: JsonObject; Name: Text; RowNo: Integer): Integer
+    var
+        Value: JsonToken;
+    begin
+        if not Row.Get(Name, Value) then
+            Error('Etiket satırı %1: %2 eksik.', RowNo, Name);
+        if not Value.IsValue() then
+            Error('Etiket satırı %1: %2 geçersiz.', RowNo, Name);
+        exit(Value.AsValue().AsInteger());
+    end;
+
     /// <summary>
     /// Prints the material-identification label(s) (MTE) of one LP. The printer
     /// decides the format: a ZPL label printer (the field's 4 x 2 inch stock)

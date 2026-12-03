@@ -37,6 +37,14 @@ table 72284 "DOPSWHS Local User"
         field(71; "Failed Login Count"; Integer)   { Caption = 'Failed Logins'; Editable = false; }
         field(80; "Created DateTime"; DateTime) { Caption = 'Created'; Editable = false; }
         field(81; "Created By"; Code[50])       { Caption = 'Created By'; Editable = false; }
+        // DKC'den (3 Ara 2026): yalnız alanlar. Element 4'te giriş PIN ile kalır; kod kendiliğinden verilmez.
+        field(85; "Operator Code"; Code[6])
+        {
+            Caption = 'Operatör Kodu';
+            Editable = false;
+            ToolTip = 'Kullanıcıya bir kez verilen ve değişmeyen kod. İşlem günlüğünde görünür.';
+        }
+        field(86; "Department"; Text[50]) { Caption = 'Bölüm'; }
         field(90; "Terminal Code"; Code[20])
         {
             Caption = 'Terminal';
@@ -52,6 +60,7 @@ table 72284 "DOPSWHS Local User"
     {
         key(PK; "Username") { Clustered = true; }
         key(Disabled; Disabled) { }
+        key(OperatorCode; "Operator Code") { }
     }
 
     trigger OnInsert()

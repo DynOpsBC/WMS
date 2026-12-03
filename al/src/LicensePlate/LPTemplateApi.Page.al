@@ -37,6 +37,7 @@ page 72280 "DOPSWHS LP Template API"
                 field(allowMixedItems; Rec."Allow Mixed Items") { Caption = 'allowMixedItems'; }
                 field(allowMixedLots; Rec."Allow Mixed Lots") { Caption = 'allowMixedLots'; }
                 field(reusable; Rec.Reusable) { Caption = 'reusable'; }
+                field(labelCopies; Rec."Label Copies") { Caption = 'labelCopies'; }
             }
         }
     }

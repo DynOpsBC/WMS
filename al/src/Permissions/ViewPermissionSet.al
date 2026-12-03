@@ -6,6 +6,20 @@ permissionset 72096 "DOPSWHS-VIEW"
     Caption = 'Advanced WMS View';
 
     Permissions =
+        // DKC hattından Element 4'e taşınan üretim nesneleri (1.14.4.10): Üretim Çıktısı, Terminale Gönder,
+        // çıktı süreleri, WMS İşlem Günlüğü.
+        table "DOPSWHS Prod Output Request" = X,
+        table "DOPSWHS Activity Log" = X,
+        page "DOPSWHS Prod Order Line API" = X,
+        page "DOPSWHS Prod Output Req API" = X,
+        page "DOPSWHS Terminal Send Pick" = X,
+        page "DOPSWHS Activity Log" = X,
+        page "DOPSWHS Activity Log API" = X,
+        page "DOPSWHS Activity Log Batch API" = X,
+        codeunit "DOPSWHS Terminal Send" = X,
+        codeunit "DOPSWHS Output Times" = X,
+        tabledata "DOPSWHS Prod Output Request" = R,
+        tabledata "DOPSWHS Activity Log" = R,
         // Paneller (Kitoko 1.14.3.20): Depo Sağlık, LP İzlenebilirlik, Göz/LP Karşılaştırma, Terminal Ekran Tasarımcısı.
         table "DOPSWHS Health Issue" = X,
         page "DOPSWHS Health Panel" = X,

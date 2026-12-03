@@ -31,6 +31,15 @@ table 72013 "DOPSWHS LP Template"
             Caption = 'Reusable (Tote)';
             DataClassification = CustomerContent;
         }
+        // DKC'den (3 Ara 2026): bu şablonla açılan LP'nin etiketi kaç kopya basılır. DKC ile aynı ID.
+        field(83; "Label Copies"; Integer)
+        {
+            Caption = 'Label Copies';
+            DataClassification = CustomerContent;
+            InitValue = 1;
+            MinValue = 0;
+            MaxValue = 10;
+        }
     }
 
     keys { key(PK; "Code") { Clustered = true; } }

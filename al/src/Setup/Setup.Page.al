@@ -102,6 +102,31 @@ page 72061 "DOPSWHS Setup"
                     ApplicationArea = All;
                     ToolTip = 'Kapalı (varsayılan): sayım belgeleri stoklara yalnız Business Central''den işlenir (Sayım Belgesi → Post); el terminalindeki "Onayla ve Stoklara İşle" reddedilir. Açık: terminal kullanıcısı da sayımı onaylayıp stoklara işleyebilir.';
                 }
+                field("Output Times Required"; Rec."Output Times Required")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açıksa üretim çıktısı başlangıç saati, bitiş saati ve (rotalı emirde) çalışma süresi girilmeden kaydedilmez; alanlar boş gelir. Çıktı günlüğü, terminal ve ShopFloor dahil bütün kayıt yolları için geçerlidir. Otomatik (geri/ileri) çıktı, iptal kayıtları ve fason operasyon hariçtir.';
+                }
+                field("Terminal Send Required"; Rec."Terminal Send Required")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açıksa terminalin Üretim Çıktısı ekranında yalnız "Terminale Gönder" ile gönderilen serbest bırakılmış emirler listelenir; gönderilmeyen emre terminalden çıktı kaydedilmez. Açmadan önce devam eden emirleri gönderin. Toplama ve ShopFloor etkilenmez.', Locked = true;
+                }
+                field("Auto Consume On Output"; Rec."Auto Consume On Output")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açıksa terminalin Üretim Çıktısı ekranından kaydedilen her çıktıda, ileri tüketilmeyen bileşenler çıktı oranında aynı işlemde tüketilir; toplama zorunlu lokasyonda toplanmamış bileşen varsa çıktı da kaydedilmez. Kapalı (varsayılan): çıktı tek başına kaydedilir, tüketim bugünkü yoldan (terminal Üretim ekranı, ShopFloor ya da BC) yapılır.', Locked = true;
+                }
+                field("Activity Log Enabled"; Rec."Activity Log Enabled")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açıksa deftere işlenen her depo, stok ve LP hareketi ile terminal işlemleri "WMS İşlem Günlüğü"ne yazılır; günlük kayıtları değiştirilemez ve silinemez. Kapalı (varsayılan): günlük tutulmaz.', Locked = true;
+                }
+                field("LP Reconcile Rules"; Rec."LP Reconcile Rules")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Açıksa (1) bir yerleştirme belgesi hangi yoldan kapanırsa kapansın, ona atanmış LP''ler kayıtlı yerleştirme satırlarındaki hedef rafa taşınır ve ataması kaldırılır; (2) tüketim ya da negatif düzeltmeden sonra LP''lerdeki lot miktarı lotun kalan stoğunu aşıyorsa fazlası LP''den düşülür. Kapalı (varsayılan): LP''ler bugünkü kurallarla yönetilir.', Locked = true;
+                }
                 field("LP Scan Required"; Rec."LP Scan Required")
                 {
                     ApplicationArea = All;

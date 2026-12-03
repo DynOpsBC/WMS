@@ -7,6 +7,12 @@ table 72321 "DOPSWHS WMS Terminal"
     {
         field(1; Code; Code[20]) { Caption = 'Terminal Adı'; NotBlank = true; }
         field(2; Disabled; Boolean) { Caption = 'Devre Dışı'; }
+        // DKC'den (3 Ara 2026): terminale gönderilen üretim emirleri yalnız işaretli terminallerde görünür.
+        // Hiçbir terminal işaretli değilse gönderilen emirleri bütün terminaller görür.
+        field(5; "Shows Production Orders"; Boolean) { Caption = 'Üretim Emirlerini Görür'; }
+        // "Terminale Gönder" hangi terminale diye sorar; listede terminalin ismi ve fabrikadaki yeri görünür.
+        field(6; Name; Text[50]) { Caption = 'İsim'; }
+        field(7; Place; Text[50]) { Caption = 'Konum'; }
         field(3; "Label Printer Code"; Code[20])
         {
             Caption = 'Etiket Yazıcısı';
