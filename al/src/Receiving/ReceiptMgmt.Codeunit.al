@@ -902,7 +902,9 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
         PostedWhseReceiptLine.SetRange("No.", PostedReceiptNo);
         PostedWhseReceiptLine.SetFilter(Quantity, '>0');
         PostedWhseReceiptLine.SetFilter(Status, '<>%1', PostedWhseReceiptLine.Status::"Completely Put Away");
-        if PostedWhseReceiptLine.IsEmpty() then
+        // Element 4 (4 Ara 2026): kayıt konumlanmadan CreatePutAwayDoc çağrılınca BC boş lokasyona bakıp
+        // "Require Put-away must have a value in Warehouse Setup" hatası veriyordu; asıl neden (uygun raf yok) gizleniyordu.
+        if not PostedWhseReceiptLine.FindFirst() then
             exit('');
 
         PostedWhseReceiptLine.SetHideValidationDialog(true);

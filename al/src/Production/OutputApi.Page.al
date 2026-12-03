@@ -45,6 +45,11 @@ page 72223 "DOPSWHS Output API"
     var
         ProdMgmt: Codeunit "DOPSWHS Prod Mgmt";
     begin
+        // Element 4 (4 Ara 2026): çıktı, terminalde SEÇİLEN rota satırına (operasyona) yazılır. Eski yol emir numarasıyla
+        // arayıp ilk operasyonu buluyordu; son operasyonda bildirilen çıktı ilk operasyona kapasite kaydı olarak düşüyor,
+        // mamul stoka girmiyordu. Bağlı kayıt yoksa (eski istemci) önceki arama aynen sürer.
+        if (Rec."Prod. Order No." <> '') and (Rec."Prod. Order No." = prodOrderNo) and (Rec."Operation No." <> '') then
+            exit(ProdMgmt.ReportOutput(Rec, outputQty, scrapQty, runtime, newLpTemplate, binCode));
         exit(ProdMgmt.ReportOutputByProdOrder(prodOrderNo, routingLineNo, outputQty, scrapQty, runtime, newLpTemplate, binCode));
     end;
 }
