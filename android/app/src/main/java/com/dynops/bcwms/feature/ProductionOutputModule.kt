@@ -200,6 +200,9 @@ private fun ProductionOutputDetail(line: JSONObject, onBack: () -> Unit) {
     // Kutu → palet Element 4'te kapalı (karar verilmedi); DKC'de açık.
     val boxPallet = remember { hasFeature(TenantFeature.OutputBoxPallet) }
 
+    // Element 4: emrin kalanı bittiyse etiket/LP kapanınca yeni çıktı penceresi yeniden açılmaz.
+    fun moreToReport(): Boolean = current.optDouble("remainingQuantity", 0.0) > 0.00001
+
     // Açık etiket penceresine dokunmaz: çıktı kaydı bu yenilemeyi ve etiketi aynı anda başlatır.
     fun load() {
         if (loading) return
@@ -292,7 +295,7 @@ private fun ProductionOutputDetail(line: JSONObject, onBack: () -> Unit) {
             unit = lot.unit,
             locationCode = current.optString("locationCode"),
             outputBin = current.optString("binCode"),
-            onDismiss = { lpFor = null; load(); if (continueOutput) { continueOutput = false; showReport = true } },
+            onDismiss = { lpFor = null; load(); if (continueOutput) { continueOutput = false; showReport = moreToReport() } },
         )
     }
 
@@ -304,9 +307,10 @@ private fun ProductionOutputDetail(line: JSONObject, onBack: () -> Unit) {
             itemNo = current.optString("itemNo"),
             description = current.optString("description"),
             lot = lot,
-            onDismiss = { labelFor = null; if (continueOutput) { continueOutput = false; showReport = true } },
+            onDismiss = { labelFor = null; if (continueOutput) { continueOutput = false; showReport = moreToReport() } },
             onLp = { labelFor = null; lpFor = lot },
             autoClose = continueOutput,
+            moreToReport = moreToReport(),
         )
     }
 }
@@ -328,6 +332,8 @@ private fun ProductionLabelSheet(
     onLp: (() -> Unit)? = null,
     /** Çıktı akışında: etiket başarıyla gidince pencere kendiliğinden kapanır. */
     autoClose: Boolean = false,
+    /** Emirde bildirilecek miktar kaldı mı; kalmadıysa "yeni çıktı" önerilmez. */
+    moreToReport: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -444,7 +450,7 @@ private fun ProductionLabelSheet(
             Text("LP'ye koy ve LP etiketi bas")
         }
         TextButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(if (autoClose) "Etiketsiz devam — yeni çıktı" else "Kapat")
+            Text(if (autoClose && moreToReport) "Etiketsiz devam — yeni çıktı" else if (autoClose) "Etiketsiz devam" else "Kapat")
         }
         Spacer(Modifier.height(12.dp))
     }
