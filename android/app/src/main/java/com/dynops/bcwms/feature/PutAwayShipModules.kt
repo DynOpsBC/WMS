@@ -268,7 +268,7 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
             return false
         }
         if (stagedLineNos.isEmpty()) {
-            status = "HATA: Önce yerleştirilecek satıra miktar/bin girin."
+            status = "HATA: Önce yerleştirme kartına dokunun, koyacağınız rafı okutup miktarı onaylayın; sonra Kaydet'e basın."
             return false
         }
 

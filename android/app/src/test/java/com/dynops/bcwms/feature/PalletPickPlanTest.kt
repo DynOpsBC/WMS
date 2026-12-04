@@ -288,6 +288,7 @@ class PalletPickPlanTest {
 
     @Test fun `BADE always requires pallet workflow without changing EMU policy`() {
         assertTrue(requiresPalletWorkflow("bade"))
+        assertFalse(requiresPalletWorkflow("kitoko"))
         assertFalse(requiresPalletWorkflow("emu"))
         assertFalse(requiresPalletWorkflow("dynops"))
     }

@@ -6,7 +6,10 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
 
-internal fun requiresPalletWorkflow(flavor: String): Boolean = com.dynops.bcwms.isBadeFamily(flavor)
+// Element 4 (4 Ara 2026): Kitoko'da palet/LP okutma BC ayarına bağlıdır (WMS Kurulum
+// "LP okutma zorunlu"); yalnız BADE'de ayardan bağımsız zorunludur. Element 4 mal
+// kabulde LP kullanmadığı için yerleştirme olmayan bir LP'yi istiyordu.
+internal fun requiresPalletWorkflow(flavor: String): Boolean = flavor.equals("bade", ignoreCase = true)
 
 internal data class PalletPickStep(
     val lpNo: String,
