@@ -236,6 +236,13 @@ fun AppRoot() {
                     flavor = BuildConfig.FLAVOR,
                     onConnectionChanged = { connected = it },
                     onNavigate = { screen = it },
+                    onSignOut = {
+                        // DKC (4 Ara 2026): operatör çıkış yapar; cihaz bağlantısı ve
+                        // terminal seçimi kalır, ekran kullanıcı listesine döner.
+                        BcApi.clearLocalUser(context)
+                        operatorLocked = true
+                        screen = Screen.Connection
+                    },
                 )
                 Screen.Connection -> LoginFlow(
                     onConnected = { connected = it },
@@ -418,9 +425,11 @@ private fun HomeScreen(
     flavor: String,
     onConnectionChanged: (Boolean) -> Unit,
     onNavigate: (Screen) -> Unit,
+    onSignOut: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var confirmSignOut by remember { mutableStateOf(false) }
     // ELOG multi-company: şirket değişince header + alt ekranlar tazelensin diye
     // basit bir sürüm sayacı. setCompany sonrası artırılır.
     var companyEpoch by remember { mutableStateOf(0) }
@@ -513,6 +522,11 @@ private fun HomeScreen(
                 },
             )
         }
+        // DKC (4 Ara 2026): çıkış menünün en üstünde, kaydırmadan görünür.
+        if (showSignOut(flavor, BcApi.getLocalUser(context), BcApi.isAdminTestSession(context))) {
+            Spacer(Modifier.height(10.dp))
+            SignOutButton(name = operatorName, onClick = { confirmSignOut = true })
+        }
         Spacer(Modifier.height(16.dp))
 
         if (!connected) {
@@ -549,6 +563,47 @@ private fun HomeScreen(
         Spacer(Modifier.height(22.dp))
         HelpButton(onClick = { onNavigate(Screen.Help) })
         Spacer(Modifier.height(8.dp))
+    }
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Çıkış yapılsın mı?") },
+            text = {
+                Text(
+                    if (operatorName.isNotBlank()) "$operatorName oturumu kapanır. Sonraki kişi listeden adını seçip şifresiyle girer."
+                    else "Oturum kapanır. Sonraki kişi listeden adını seçip şifresiyle girer."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { confirmSignOut = false; onSignOut() },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Çıkış Yap") }
+            },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Vazgeç") } },
+        )
+    }
+}
+
+/** DKC: kullanıcı girişi yapılmış terminalde Ana Menü'de "Çıkış Yap" görünür. */
+internal fun showSignOut(flavor: String, localUser: String, adminTestSession: Boolean): Boolean =
+    flavor.equals("emu", ignoreCase = true) && (localUser.isNotBlank() || adminTestSession)
+
+@Composable
+private fun SignOutButton(name: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.error),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) {
+        Text(
+            if (name.isNotBlank()) "Çıkış Yap ($name)" else "Çıkış Yap",
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }
 

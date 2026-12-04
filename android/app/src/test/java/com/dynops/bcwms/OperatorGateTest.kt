@@ -16,4 +16,11 @@ class OperatorGateTest {
         assertFalse(operatorGateRequired(listOf(JSONObject().put("username", "X").put("disabled", true))))
         assertTrue(operatorGateRequired(listOf(JSONObject().put("username", "TUNAY.KAYA").put("disabled", false))))
     }
+    @Test fun `sign out shown only on DKC build with an operator or admin session`() {
+        assertTrue(showSignOut("emu", "OP0003", false))
+        assertTrue(showSignOut("emu", "", true))
+        assertFalse(showSignOut("emu", "", false))
+        assertFalse(showSignOut("bade", "OP0003", false))
+        assertFalse(showSignOut("kitoko", "OP0003", true))
+    }
 }
