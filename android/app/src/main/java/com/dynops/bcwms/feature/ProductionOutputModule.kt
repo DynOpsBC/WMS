@@ -60,8 +60,14 @@ internal fun DkcProductionOutputTab() {
                 val t = BcApi.get(context, "wmsTerminals?\$filter=code eq '${terminal.replace("'", "''")}'")
                 if (t.ok) notProductionTerminal = productionTerminalBlocked(BcApi.parseValueArray(t.body).firstOrNull())
             }
+            val loaded = if (page.complete || page.rows.isNotEmpty()) page.rows else emptyList()
+            // DKC (4 Ara 2026): satış siparişinden gelen emirde müşteri adı. Uzantı yoksa (404) sessizce atlanır.
+            if (loaded.isNotEmpty()) {
+                val c = BcApi.getAllPages(context, "productionOrderCustomers?\$filter=status eq '$state'&\$select=prodOrderNo,customerName")
+                withCustomerNames(loaded, c.rows)
+            }
             loading = false
-            rows = if (page.complete || page.rows.isNotEmpty()) page.rows else emptyList()
+            rows = loaded
             status = when {
                 page.error?.httpCode == 404 ->
                     "HATA: Üretim çıktısı servisi hazır değil. Sistem yöneticinize bildirin."
@@ -150,6 +156,8 @@ private fun ProductionOutputCard(line: JSONObject, onOpen: (() -> Unit)?) {
             Text(line.optString("itemNo"), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             val desc = line.optString("description")
             if (desc.isNotBlank() && desc != line.optString("itemNo")) Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            val customer = line.optString(CUSTOMER_NAME)
+            if (customer.isNotBlank()) Text("Müşteri: $customer", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { (pct.coerceIn(0, 100)) / 100f },
@@ -206,7 +214,10 @@ private fun ProductionOutputDetail(line: JSONObject, onBack: () -> Unit) {
             labelFor = null
             val safe = orderNo.replace("'", "''")
             val fresh = BcApi.get(context, "productionOrderLines?\$filter=prodOrderNo eq '$safe' and lineNo eq $lineNo&\$top=1")
-            if (fresh.ok) BcApi.parseValueArray(fresh.body).firstOrNull()?.let { current = it }
+            if (fresh.ok) BcApi.parseValueArray(fresh.body).firstOrNull()?.let {
+                if (!it.has(CUSTOMER_NAME)) it.put(CUSTOMER_NAME, line.optString(CUSTOMER_NAME))
+                current = it
+            }
             val page = BcApi.getAllPages(
                 context,
                 productionOutputEntriesPath(orderNo, lineNo, current.optString("itemNo")),
@@ -444,6 +455,17 @@ private fun ProductionLabelSheet(
 }
 
 /** Miktar alanının ilk değeri: binlik ayırıcısız, ondalık virgüllü (ör. 10000,5). */
+internal const val CUSTOMER_NAME = "customerName"
+
+/** Emir satırlarına müşteri adını yazar (productionOrderCustomers satırlarından, emir no ile). */
+internal fun withCustomerNames(lines: List<JSONObject>, customers: List<JSONObject>) {
+    val byOrder = customers.associate { it.optString("prodOrderNo") to it.optString(CUSTOMER_NAME).trim() }
+    lines.forEach { line ->
+        val name = byOrder[line.optString("prodOrderNo")].orEmpty()
+        if (name.isNotEmpty()) line.put(CUSTOMER_NAME, name)
+    }
+}
+
 internal fun consumptionQtyInput(value: Double): String =
     java.math.BigDecimal.valueOf(value.coerceAtLeast(0.0)).setScale(3, java.math.RoundingMode.DOWN)
         .stripTrailingZeros().toPlainString().replace('.', ',')

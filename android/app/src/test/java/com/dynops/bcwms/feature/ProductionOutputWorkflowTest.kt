@@ -211,4 +211,19 @@ class ProductionOutputWorkflowTest {
         assertFalse("eski BC", productionTerminalBlocked(JSONObject().put("code", "T1")))
         assertFalse(productionTerminalBlocked(null))
     }
+
+    @Test
+    fun customerNamesAreAttachedByOrderAndSearchable() {
+        val a = JSONObject().put("prodOrderNo", "UR1").put("itemNo", "X")
+        val b = JSONObject().put("prodOrderNo", "UR2").put("itemNo", "Y")
+        withCustomerNames(listOf(a, b), listOf(
+            JSONObject().put("prodOrderNo", "UR1").put("customerName", " GÜREL FİŞEK "),
+            JSONObject().put("prodOrderNo", "UR2").put("customerName", ""),
+        ))
+        assertEquals("GÜREL FİŞEK", a.optString("customerName"))
+        assertFalse(b.has("customerName"))
+        assertTrue(productionOutputMatches(a, "gürel"))
+        withCustomerNames(listOf(b), emptyList())
+        assertFalse(b.has("customerName"))
+    }
 }

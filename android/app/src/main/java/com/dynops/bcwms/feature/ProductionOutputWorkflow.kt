@@ -108,7 +108,7 @@ internal fun scannedProductionLines(rows: List<JSONObject>, values: List<String>
 internal fun productionOutputMatches(line: JSONObject, query: String): Boolean {
     val q = query.trim()
     if (q.isEmpty()) return true
-    return listOf("prodOrderNo", "itemNo", "description").any { line.optString(it).contains(q, ignoreCase = true) }
+    return listOf("prodOrderNo", "itemNo", "description", "customerName").any { line.optString(it).contains(q, ignoreCase = true) }
 }
 
 /** Hangi çıktının etiketi: BC bildirim tarih ve saatini bu hareketten alır. Eski BC alanı yok sayar. */
