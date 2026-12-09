@@ -286,6 +286,7 @@ permissionset 72095 "DOPSWHS-USER"
         codeunit "DOPSWHS EDesp Request Runner" = X,
         codeunit "DOPSWHS EDesp Request Task" = X,
         codeunit "DOPSWHS Transfer Ship Mgmt" = X,
+        codeunit "DOPSWHS Transfer Receive Mgmt" = X,
         codeunit "DOPSWHS EDesp Post Context" = X,
         codeunit "DOPSWHS EDesp Print Mgt" = X,
         codeunit "DOPSWHS EDesp Movement Mgmt" = X,

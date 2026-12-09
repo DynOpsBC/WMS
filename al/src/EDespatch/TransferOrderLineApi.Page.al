@@ -31,6 +31,9 @@ page 72463 "DOPSWHS Transfer Line API"
                 field(quantityShipped; Rec."Quantity Shipped") { Caption = 'quantityShipped'; }
                 field(outstandingQuantity; Rec."Outstanding Quantity") { Caption = 'outstandingQuantity'; }
                 field(qtyToShip; Rec."Qty. to Ship") { Caption = 'qtyToShip'; }
+                field(quantityReceived; Rec."Quantity Received") { Caption = 'quantityReceived'; }
+                field(qtyInTransit; Rec."Qty. in Transit") { Caption = 'qtyInTransit'; }
+                field(qtyToReceive; Rec."Qty. to Receive") { Caption = 'qtyToReceive'; }
                 field(transferFromBinCode; Rec."Transfer-from Bin Code") { Caption = 'transferFromBinCode'; }
                 field(transferToBinCode; Rec."Transfer-To Bin Code") { Caption = 'transferToBinCode'; }
                 field(gtin; ItemGtin) { Caption = 'gtin'; }

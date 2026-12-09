@@ -1610,6 +1610,11 @@ fun ToteScanSheet(title: String, hint: String, onDismiss: () -> Unit, onScanned:
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShippingModule() {
+    // Agrozan ambar sevkiyatı kullanmaz; doğrudan satış siparişinden sevk edilir.
+    if (com.dynops.bcwms.isAgrozanFlavor()) {
+        SalesOrderTab()
+        return
+    }
     val context = LocalContext.current
     // Sipariş bazlı (Sales Order) sekmesi Setup'tan opsiyonel (varsayılan açık).
     var showSo by remember { mutableStateOf(true) }

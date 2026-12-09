@@ -17,7 +17,7 @@ codeunit 72322 "DOPSWHS Edition"
     /// <summary>Edition compiled into this package.</summary>
     procedure Current(): Code[10]
     begin
-        exit('BASE');
+        exit('AGROZAN');
     end;
 
     /// <summary>Edition stamped on the company's Setup record ('' before the 16 Sep 2026 packages).</summary>
@@ -55,5 +55,49 @@ codeunit 72322 "DOPSWHS Edition"
         Setup."Installed Edition" := Current();
         Setup."Allow Edition Change" := false;
         Setup.Modify();
+    end;
+
+    /// <summary>
+    /// Agrozan (9 Ara 2026): terminal transfers go through the in-transit location
+    /// (ship at the source, Teslim Al at the target). Picks TRANSFER, then TRANSIT,
+    /// then the first in-transit location. Runs once per company (upgrade tag); a
+    /// value the user enters later is never overwritten.
+    /// </summary>
+    procedure ApplyEditionDefaults(var Setup: Record "DOPSWHS Setup")
+    var
+        UpgradeTag: Codeunit "Upgrade Tag";
+        InTransitCode: Code[10];
+    begin
+        if Current() <> 'AGROZAN' then
+            exit;
+        if UpgradeTag.HasUpgradeTag(AgrozanInTransitTag()) then
+            exit;
+        InTransitCode := FindInTransitLocation();
+        if InTransitCode <> '' then begin
+            Setup."Transfer In-Transit Code" := InTransitCode;
+            Setup."Transfer Ship Use In-Transit" := true;
+            Setup.Modify();
+        end;
+        UpgradeTag.SetUpgradeTag(AgrozanInTransitTag());
+    end;
+
+    local procedure FindInTransitLocation(): Code[10]
+    var
+        Location: Record Location;
+    begin
+        if Location.Get('TRANSFER') and Location."Use As In-Transit" then
+            exit(Location.Code);
+        if Location.Get('TRANSIT') and Location."Use As In-Transit" then
+            exit(Location.Code);
+        Location.Reset();
+        Location.SetRange("Use As In-Transit", true);
+        if Location.FindFirst() then
+            exit(Location.Code);
+        exit('');
+    end;
+
+    local procedure AgrozanInTransitTag(): Code[250]
+    begin
+        exit('DOPSWHS-AGROZAN-INTRANSIT-20261209');
     end;
 }

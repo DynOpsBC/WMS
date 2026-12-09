@@ -57,6 +57,11 @@ internal fun bulkReceiptKeepsSingleLedgerEntrySupported(lines: List<JSONObject>)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReceivingModule() {
+    // Agrozan ambar mal kabul belgesi kullanmaz; doğrudan satın alma siparişi açılır.
+    if (com.dynops.bcwms.isAgrozanFlavor()) {
+        PurchaseOrderTab()
+        return
+    }
     var tab by remember { mutableStateOf(0) }
     val tabs = listOf(
         WmsGlyph.RECEIVING to "Ambar Mal Kabul",

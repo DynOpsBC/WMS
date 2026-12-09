@@ -120,6 +120,29 @@ android {
         "\"https://github.com/DynOpsBC/WMS/releases/download/android-emu-channel/latest.json\"",
       )
     }
+    create("agrozan") {
+      dimension = "tenant"
+      applicationIdSuffix = ".agrozan"
+      versionCode = customerVersionCode
+      versionName = customerVersionName
+      versionNameSuffix = "-agrozan"
+      manifestPlaceholders["appLabel"] = "BCWMS Agrozan"
+      // Agrozan kiracısındaki "BCWMS Mobile" public client (device-code).
+      buildConfigField("String", "BC_CLIENT_ID", "\"${providers.gradleProperty("agrozanClientId").orNull ?: ""}\"")
+      buildConfigField("String", "BC_FALLBACK_TENANT", "\"9602994a-a2f8-4e77-abc6-02f2d1880cf3\"")
+      buildConfigField("String", "BC_DEFAULT_ENVIRONMENT", "\"Sandbox0812\"")
+      buildConfigField("String", "BC_DEFAULT_COMPANY_ID", "\"\"")
+      buildConfigField("String", "BC_DEFAULT_COMPANY_NAME", "\"AGROZAN TARIM\"")
+      buildConfigField("boolean", "BC_ALLOW_PRODUCTION", "true")
+      buildConfigField("String", "TENANT_LABEL", "\"Agrozan\"")
+      buildConfigField("String", "LOGIN_EMAIL_HINT", "\"ad.soyad@agrozan.com\"")
+      buildConfigField("String", "LOGIN_DEFAULT_EMAIL", "\"\"")
+      buildConfigField(
+        "String",
+        "UPDATE_MANIFEST_URL",
+        "\"https://github.com/DynOpsBC/WMS/releases/download/android-agrozan-channel/latest.json\"",
+      )
+    }
   }
 
   buildFeatures {

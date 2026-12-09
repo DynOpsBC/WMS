@@ -229,8 +229,24 @@ internal fun shouldForceProductionFlow(flavor: String): Boolean =
 internal fun isHomeTileEnabled(screen: Screen, connected: Boolean): Boolean =
     connected || screen == Screen.Connection || screen == Screen.Help
 
+/** Agrozan yalnız belgesiz akışları kullanır: siparişten mal kabul, siparişten sevk, transfer. */
+internal fun isAgrozanFlavor(flavor: String = BuildConfig.FLAVOR): Boolean =
+    flavor.equals("agrozan", ignoreCase = true)
+
+internal val AGROZAN_HOME_SCREENS: Set<Screen> = setOf(
+    Screen.Receiving,
+    Screen.Shipping,
+    Screen.TransferShip,
+    Screen.ItemInquiry,
+    Screen.BinInquiry,
+    Screen.Printers,
+    Screen.Connection,
+    Screen.Help,
+)
+
 /** Operatör ana menüsünde destek/test araçları gösterilmez; ekranlar koddan silinmez. */
 internal fun operatorHomeScreens(flavor: String, includeAdminTestTools: Boolean = false): Set<Screen> {
+    if (isAgrozanFlavor(flavor)) return AGROZAN_HOME_SCREENS
     if (shouldForceProductionFlow(flavor)) {
         val hidden = mutableSetOf(
             Screen.Home,

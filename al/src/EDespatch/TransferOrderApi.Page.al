@@ -3,6 +3,7 @@ page 72462 "DOPSWHS Transfer Order API"
     // Released transfer orders for the handheld "Transfer Sevk" screen.
     //   GET  transferOrders?$filter=transferFromCode eq 'ANA'
     //   POST transferOrders('{no}')/Microsoft.NAV.ship  { linesJson, overridesJson, userId, idempotencyKey }
+    //   POST transferOrders('{no}')/Microsoft.NAV.receive  { linesJson, userId }
     PageType = API;
     APIPublisher = 'dynops';
     APIGroup = 'warehouse';
@@ -37,6 +38,8 @@ page 72462 "DOPSWHS Transfer Order API"
                 field(requiresWhseShipment; RequiresWhseShipment) { Caption = 'requiresWhseShipment'; }
                 field(outstandingQuantity; OutstandingQuantity) { Caption = 'outstandingQuantity'; }
                 field(lineCount; LineCount) { Caption = 'lineCount'; }
+                field(qtyInTransit; QtyInTransit) { Caption = 'qtyInTransit'; }
+                field(requiresWhseReceipt; RequiresWhseReceipt) { Caption = 'requiresWhseReceipt'; }
             }
         }
     }
@@ -53,8 +56,12 @@ page 72462 "DOPSWHS Transfer Order API"
         TransferLine.SetRange("Derived From Line No.", 0);
         TransferLine.SetFilter("Item No.", '<>%1', '');
         LineCount := TransferLine.Count();
-        TransferLine.CalcSums("Outstanding Quantity");
+        TransferLine.CalcSums("Outstanding Quantity", "Qty. in Transit");
         OutstandingQuantity := TransferLine."Outstanding Quantity";
+        QtyInTransit := TransferLine."Qty. in Transit";
+        RequiresWhseReceipt := false;
+        if Location.Get(Rec."Transfer-to Code") then
+            RequiresWhseReceipt := Location."Require Receive";
     end;
 
     [ServiceEnabled]
@@ -65,7 +72,18 @@ page 72462 "DOPSWHS Transfer Order API"
         exit(TransferShipMgmt.ShipTransferOrder(Rec."No.", linesJson, overridesJson, userId, idempotencyKey));
     end;
 
+    /// <summary>Receives goods in transit at the transfer-to location (Agrozan). linesJson: [{lineNo, quantity, binCode}] or empty = all.</summary>
+    [ServiceEnabled]
+    procedure receive(linesJson: Text; userId: Code[50]): Text
     var
+        TransferReceiveMgmt: Codeunit "DOPSWHS Transfer Receive Mgmt";
+    begin
+        exit(TransferReceiveMgmt.ReceiveTransferOrder(Rec."No.", linesJson, userId));
+    end;
+
+    var
+        QtyInTransit: Decimal;
+        RequiresWhseReceipt: Boolean;
         RequiresWhseShipment: Boolean;
         OutstandingQuantity: Decimal;
         LineCount: Integer;

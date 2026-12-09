@@ -45,6 +45,22 @@ fun TransferShipModule() {
         return
     }
 
+    // Agrozan: transfer emri BC'de açılır (ürünlerde PROJECT boyutu zorunlu); terminal
+    // yalnız sevk eder ve hedefte yoldaki malı teslim alır. e-İrsaliye sağlayıcısı yok.
+    if (com.dynops.bcwms.isAgrozanFlavor()) {
+        Column(Modifier.fillMaxSize()) {
+            TabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Sevk Et") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Teslim Al") })
+            }
+            when (tab) {
+                0 -> TransferOrdersTab(onOpenDespatch = { openEntryNo = it })
+                else -> TransferReceiveTab()
+            }
+        }
+        return
+    }
+
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Transfer Emirleri") })
@@ -270,7 +286,7 @@ private fun TransferOrderShipDetail(order: TransferOrderSummary, onBack: () -> U
             }
         }
         Spacer(Modifier.height(8.dp))
-        DespatchFormCard(despatch, enabled = !busy)
+        if (!com.dynops.bcwms.isAgrozanFlavor()) DespatchFormCard(despatch, enabled = !busy)
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
@@ -280,7 +296,7 @@ private fun TransferOrderShipDetail(order: TransferOrderSummary, onBack: () -> U
             },
             enabled = !busy && lines.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Sevk Et ve e-İrsaliye Hazırla") }
+        ) { Text(if (com.dynops.bcwms.isAgrozanFlavor()) "Sevk Et" else "Sevk Et ve e-İrsaliye Hazırla") }
     }
 
     if (showConfirm) AlertDialog(
@@ -290,7 +306,8 @@ private fun TransferOrderShipDetail(order: TransferOrderSummary, onBack: () -> U
             Text(
                 "${entries().size} satır · ${fmtQty(entries().sumOf { it.quantity })} birim\n" +
                     "Alıcı: ${despatch.receiverName.value.ifBlank { "eşlemeye göre" }}\n" +
-                    "Stok kaynak lokasyondan düşülür. e-İrsaliye taslak olarak hazırlanır; göndermeden önce kontrol edebilirsiniz.",
+                    if (com.dynops.bcwms.isAgrozanFlavor()) "Stok kaynak lokasyondan düşülür, mal yola (transit) çıkar. Hedefte Teslim Al ile girilir."
+                    else "Stok kaynak lokasyondan düşülür. e-İrsaliye taslak olarak hazırlanır; göndermeden önce kontrol edebilirsiniz.",
             )
         },
         confirmButton = { Button(onClick = { ship() }) { Text("Sevk Et") } },
@@ -375,16 +392,18 @@ private fun NewTransferTab(onOpenDespatch: (Int) -> Unit) {
         OutlinedTextField(
             toBin,
             { toBin = it.uppercase() },
-            label = { Text("Hedef raf (fasoncu/konsinye rafı)") },
+            label = { Text(if (com.dynops.bcwms.isAgrozanFlavor()) "Hedef raf (isteğe bağlı)" else "Hedef raf (fasoncu/konsinye rafı)") },
             singleLine = true,
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
         )
-        TextButton(onClick = { despatch.resolve(scope, context, fromLocation, fromBin, toLocation, toBin) }, enabled = !busy && toLocation.isNotBlank()) {
-            Text("Alıcıyı eşlemeden getir")
+        if (!com.dynops.bcwms.isAgrozanFlavor()) {
+            TextButton(onClick = { despatch.resolve(scope, context, fromLocation, fromBin, toLocation, toBin) }, enabled = !busy && toLocation.isNotBlank()) {
+                Text("Alıcıyı eşlemeden getir")
+            }
+            Spacer(Modifier.height(8.dp))
+            DespatchFormCard(despatch, enabled = !busy)
         }
-        Spacer(Modifier.height(8.dp))
-        DespatchFormCard(despatch, enabled = !busy)
         Spacer(Modifier.height(8.dp))
         Text("Ürünler", fontWeight = FontWeight.Bold, fontSize = 16.sp)
         ScanField(

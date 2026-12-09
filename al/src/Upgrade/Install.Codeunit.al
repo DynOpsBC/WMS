@@ -28,6 +28,7 @@ codeunit 72033 "DOPSWHS Install"
             Setup.Insert(true);
         end;
         Edition.Stamp(Setup);
+        Edition.ApplyEditionDefaults(Setup);
         if not Cue.Get('') then begin
             Cue.Init();
             Cue.Insert(true);
