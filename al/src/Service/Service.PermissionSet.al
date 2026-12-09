@@ -50,6 +50,7 @@ permissionset 72100 "DOPSWHS SERVICE"
         codeunit "DOPSWHS Service Defaults" = X,
         codeunit "DOPSWHS Service Log" = X,
         codeunit "DOPSWHS Service Summary Data" = X,
+        codeunit "DOPSWHS Service Pricing" = X,
         codeunit "DOPSWHS Service Notification" = X,
         codeunit "DOPSWHS Service Maintenance" = X,
         codeunit "DOPSWHS Service Planning" = X,
@@ -92,6 +93,7 @@ permissionset 72100 "DOPSWHS SERVICE"
         tabledata "Service Shipment Item Line" = R,
         tabledata "Service Shipment Line" = R,
         tabledata Item = R,
+        tabledata "General Ledger Setup" = R,
         tabledata Location = R,
         // Skill matching, van stock and its replenishment by transfer order (1.14.0.16).
         tabledata "Resource Skill" = R,

@@ -65,6 +65,12 @@ page 72105 "DOPSWHS Service Orders API"
                 field(assignedDate; assignedDateValue) { Caption = 'assignedDate'; }
                 field(assignedToMe; assignedToMeValue) { Caption = 'assignedToMe'; }
                 field(locationPath; locationPathValue) { Caption = 'locationPath'; }
+                // 1.14.0.21 — prices are sent only while the order is set to show them to the customer.
+                field(showPrice; Rec."DOPSWHS Show Price") { Caption = 'showPrice'; }
+                field(priceNet; priceNetValue) { Caption = 'priceNet'; }
+                field(priceVat; priceVatValue) { Caption = 'priceVat'; }
+                field(priceGross; priceGrossValue) { Caption = 'priceGross'; }
+                field(priceCurrency; priceCurrencyValue) { Caption = 'priceCurrency'; }
             }
         }
     }
@@ -84,6 +90,15 @@ page 72105 "DOPSWHS Service Orders API"
         // Finished on site and still to be posted ("Kayıt bekleyen" on the terminal).
         awaitingPostValue := (Rec.Status = Rec.Status::Finished) and Mgt.HasUnshippedLines(Rec."No.");
         SetOptionalValues();
+        Clear(priceNetValue);
+        Clear(priceVatValue);
+        Clear(priceGrossValue);
+        Clear(priceCurrencyValue);
+        if Rec."DOPSWHS Show Price" then begin
+            Pricing.LiveTotals(Rec, priceNetValue, priceVatValue);
+            priceGrossValue := priceNetValue + priceVatValue;
+            priceCurrencyValue := Pricing.CurrencyOf(Rec."Currency Code");
+        end;
     end;
 
     local procedure SetOptionalValues()
@@ -216,6 +231,21 @@ page 72105 "DOPSWHS Service Orders API"
         exit('OK');
     end;
 
+    /// <summary>Whether the customer is shown the prices of this order (terminal, summary, e-mail).</summary>
+    [ServiceEnabled]
+    procedure setShowPrice(showPrice: Boolean): Text
+    begin
+        Mgt.SetShowPrice(Rec."No.", showPrice);
+        exit('OK');
+    end;
+
+    /// <summary>A further fault (service item line) on the order; returns its line no.</summary>
+    [ServiceEnabled]
+    procedure addItemLine(serviceItemNo: Code[20]; description: Text): Text
+    begin
+        exit(Format(Mgt.AddItemLine(Rec."No.", serviceItemNo, description), 0, 9));
+    end;
+
     [ServiceEnabled]
     procedure addComment(serviceItemLineNo: Integer; commentType: Text; text: Text): Text
     begin
@@ -258,4 +288,9 @@ page 72105 "DOPSWHS Service Orders API"
         assignedDateValue: Date;
         assignedToMeValue: Boolean;
         locationPathValue: Text;
+        Pricing: Codeunit "DOPSWHS Service Pricing";
+        priceNetValue: Decimal;
+        priceVatValue: Decimal;
+        priceGrossValue: Decimal;
+        priceCurrencyValue: Text;
 }

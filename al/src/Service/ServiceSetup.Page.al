@@ -21,6 +21,11 @@ page 72100 "DOPSWHS Service Setup"
                 field(Posting; Rec."Allow Terminal Posting") { ApplicationArea = All; Caption = 'Allow Terminal Posting';  }
                 field(Signature; Rec."Require Signature") { ApplicationArea = All; Caption = 'Require Signature';  }
                 field(Rounding; Rec."Labor Rounding (Hours)") { ApplicationArea = All; Caption = 'Labor Rounding (Hours)';  }
+                field(ShowPrices; Rec."Show Prices by Default")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'New service orders show unit prices and totals to the customer (terminal, service summary, e-mail). Each order can be changed: some services are shown with a price, others are invoiced later without one.';
+                }
             }
             group(TechnicianLocation)
             {

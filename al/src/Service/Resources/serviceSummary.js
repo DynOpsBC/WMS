@@ -24,7 +24,9 @@
       terminal: 'Terminal', office: 'BC', shipments: 'Servis sevkiyatı',
       generated: 'Hazırlanma', services: '{0} servis kaydı', notAssigned: 'Atanmadı',
       internalOnly: 'Yalnız ofis · müşteri çıktısında yer almaz',
-      colNo: 'No'
+      colNo: 'No',
+      colAmount: 'Tutar', warranty: 'Garanti kapsamında', subtotal: 'Ara toplam', vat: 'KDV', grandTotal: 'Genel toplam',
+      priceHidden: 'Fiyat gösterilmiyor · faturada gelecek'
     },
     en: {
       title: 'Service Summary', print: 'Print / PDF', copy: 'Copy as text', copied: 'Summary copied to the clipboard.',
@@ -46,7 +48,9 @@
       terminal: 'Terminal', office: 'BC', shipments: 'Service shipment',
       generated: 'Generated', services: '{0} service orders', notAssigned: 'Not assigned',
       internalOnly: 'Office only · left out of the customer copy',
-      colNo: 'No.'
+      colNo: 'No.',
+      colAmount: 'Amount', warranty: 'Under warranty', subtotal: 'Subtotal', vat: 'VAT', grandTotal: 'Total',
+      priceHidden: 'Price not shown · invoiced later'
     }
   };
   var STATUS_KEY = { pending: 'pending', inprocess: 'inprocess', onhold: 'onhold', finished: 'finishedSt', posted: 'posted', closed: 'closed' };
@@ -136,17 +140,41 @@
     return html + '</div>';
   }
 
-  function workHtml(lines) {
+  function money(value, currency) {
+    var n = Number(value) || 0;
+    var s = (Math.round(n * 100) / 100).toFixed(2);
+    var parts = s.split('.');
+    var tr = state.locale === 'tr';
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, tr ? '.' : ',');
+    return parts.join(tr ? ',' : '.') + (currency ? ' ' + currency : '');
+  }
+  // Prices exist on the lines only when the order shows them to the customer (decided on the server).
+  function priceTotals(lines) {
+    var net = 0, vat = 0;
+    lines.forEach(function (l) { net += Number(l.net) || 0; vat += Number(l.vat) || 0; });
+    return { net: net, vat: vat, gross: net + vat };
+  }
+
+  function workHtml(lines, showPrice, currency) {
     if (!lines.length) { return '<p class="ss-muted">' + esc(t('noWork')) + '</p>'; }
     var labor = 0;
     var body = lines.map(function (l) {
       if (l.kind === 'labor') { labor += Number(l.quantity) || 0; }
       return '<tr><td><span class="ss-kind k-' + esc(l.kind) + '">' + esc(t(l.kind)) + '</span></td><td>' + esc(l.description) +
-        (l.kind === 'part' && l.no ? ' <span class="code">' + esc(l.no) + '</span>' : '') + '</td><td class="num">' + num(l.quantity) + ' ' + esc(l.unit) + '</td></tr>';
+        (l.kind === 'part' && l.no ? ' <span class="code">' + esc(l.no) + '</span>' : '') + '</td><td class="num">' + num(l.quantity) + ' ' + esc(l.unit) + '</td>' +
+        (showPrice ? '<td class="num">' + esc(money(l.net, currency)) + (l.warranty ? '<div class="ss-item-sub">' + esc(t('warranty')) + '</div>' : '') + '</td>' : '') + '</tr>';
     }).join('');
-    var foot = labor > 0 ? '<tfoot><tr><td colspan="2">' + esc(t('totalLabor')) + '</td><td class="num">' + num(labor) + ' ' + esc(t('hours')) + '</td></tr></tfoot>' : '';
+    var foot = '';
+    if (labor > 0) { foot += '<tr><td colspan="2">' + esc(t('totalLabor')) + '</td><td class="num">' + num(labor) + ' ' + esc(t('hours')) + '</td>' + (showPrice ? '<td></td>' : '') + '</tr>'; }
+    if (showPrice) {
+      var tot = priceTotals(lines);
+      foot += '<tr><td colspan="3">' + esc(t('subtotal')) + '</td><td class="num">' + esc(money(tot.net, currency)) + '</td></tr>' +
+        '<tr><td colspan="3">' + esc(t('vat')) + '</td><td class="num">' + esc(money(tot.vat, currency)) + '</td></tr>' +
+        '<tr><td colspan="3"><b>' + esc(t('grandTotal')) + '</b></td><td class="num"><b>' + esc(money(tot.gross, currency)) + '</b></td></tr>';
+    }
     return '<table class="ss-table"><thead><tr><th>' + esc(t('colKind')) + '</th><th>' + esc(t('colDesc')) + '</th><th class="num">' + esc(t('colQty')) +
-      '</th></tr></thead><tbody>' + body + '</tbody>' + foot + '</table>';
+      '</th>' + (showPrice ? '<th class="num">' + esc(t('colAmount')) + '</th>' : '') + '</tr></thead><tbody>' + body + '</tbody>' + (foot ? '<tfoot>' + foot + '</tfoot>' : '') + '</table>' +
+      (showPrice ? '' : '<p class="ss-muted no-print">' + esc(t('priceHidden')) + '</p>');
   }
 
   function logHtml(log) {
@@ -179,7 +207,7 @@
       var itemsHtml = items.map(function (i) { return itemHtml(i, o); }).join('');
       if (itemsHtml) { html += '<h3>' + esc(t(anyNamed ? 'equipment' : 'findings')) + '</h3>' + itemsHtml; }
     }
-    html += '<h3>' + esc(t('work')) + '</h3>' + workHtml(o.lines || []);
+    html += '<h3>' + esc(t('work')) + '</h3>' + workHtml(o.lines || [], !!o.showPrice, o.currency);
     html += '<h3>' + esc(t('history')) + '</h3>' + logHtml(o.log || []);
     return html + '</section>';
   }
@@ -233,7 +261,14 @@
       var lines = o.lines || [];
       if (lines.length) {
         out.push(t('work') + ':');
-        lines.forEach(function (l) { out.push('  - ' + t(l.kind) + ': ' + l.description + ' · ' + num(l.quantity) + ' ' + (l.unit || '')); });
+        lines.forEach(function (l) {
+          out.push('  - ' + t(l.kind) + ': ' + l.description + ' · ' + num(l.quantity) + ' ' + (l.unit || '') +
+            (o.showPrice ? ' · ' + money(l.net, o.currency) + (l.warranty ? ' (' + t('warranty') + ')' : '') : ''));
+        });
+        if (o.showPrice) {
+          var tot = priceTotals(lines);
+          out.push('  ' + t('subtotal') + ': ' + money(tot.net, o.currency) + ' · ' + t('vat') + ': ' + money(tot.vat, o.currency) + ' · ' + t('grandTotal') + ': ' + money(tot.gross, o.currency));
+        }
       }
       var log = (o.log || []).filter(function (e) { return !INTERNAL_TYPES[e.type]; });
       if (log.length) {

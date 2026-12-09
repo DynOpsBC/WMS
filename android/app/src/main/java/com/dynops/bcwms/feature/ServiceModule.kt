@@ -517,9 +517,9 @@ fun ServiceModule() {
                 }
             }
 
-            // Several service items on one order: pick the one being worked on.
+            // Several service item lines (faults) on one order: pick the one being worked on.
             if(itemLines.size > 1) {
-                sectionTitle("Hangi ekipman?")
+                sectionTitle("Servis satırları")
                 itemLines.forEach { line ->
                     val isSel = selectedLine == line.optInt("lineNo")
                     Card(onClick = { if(!busy) selectedLine = line.optInt("lineNo") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
@@ -532,6 +532,13 @@ fun ServiceModule() {
                         }
                     }
                 }
+            }
+
+            // A further fault found on site gets its own line, with its own parts and labor.
+            // Needs BC 1.14.0.21 (the same version that brings the price option).
+            if(detailReady && o.has("showPrice") && serviceEnumName(o.optString("status")) != "Finished" && setup.isTechnician) {
+                TextButton({ if(!busy) { message = ""; values = values + ("itemLineText" to ""); dialog = "Arıza Satırı" } }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()) { Text("+ Arıza satırı ekle") }
             }
 
             // ---- 2. Where the job stands and the one thing to do next.
@@ -623,6 +630,9 @@ fun ServiceModule() {
             val symptom = selected?.optString("symptomText").orEmpty().ifBlank { selected?.optString("symptomCode").orEmpty() }
             val resolution = selected?.optString("resolutionText").orEmpty().ifBlank { selected?.optString("resolutionCode").orEmpty() }
             val hasFault = listOf(faultArea, symptom, resolution).any { it.isNotBlank() }
+            // With several service item lines the worksheet shows the selected one's parts and labor.
+            val shownLines = serviceLinesForItem(lines, itemLines.size, selectedLine)
+            val priceInfo = servicePriceInfo(o)
             // The card is there from the moment the job opens (2 Ara 2026: "başlanmadan neden gözükmüyor"):
             // an empty worksheet says so instead of hiding where parts and labor will appear.
             if(detailReady || lines.isNotEmpty() || hasFault) {
@@ -648,12 +658,12 @@ fun ServiceModule() {
                             }
                             if(resolution.isNotBlank()) fact("Yapılan iş", resolution, Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp))
                         }
-                        if(lines.isEmpty()) Text(
+                        if(shownLines.isEmpty()) Text(
                             if(hasFault) "Parça ya da işçilik eklenmedi." else "Henüz parça ya da işçilik eklenmedi. Arıza ve yapılan iş, iş bitirilirken yazılır.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp))
                         Spacer(Modifier.height(14.dp))
-                        serviceWorksheetGroups(lines).forEach { group ->
+                        serviceWorksheetGroups(shownLines).forEach { group ->
                             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(group.title.uppercase(java.util.Locale("tr")), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
@@ -669,15 +679,46 @@ fun ServiceModule() {
                                     Column(Modifier.weight(1f)) {
                                         Text(line.optString("description"), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         if(shipped > 0) Text("kaydedildi", style = MaterialTheme.typography.labelSmall, color = status.success)
+                                        if(priceInfo?.show == true) {
+                                            val priceText = serviceLinePriceText(line)
+                                            if(priceText.isNotBlank()) Text(priceText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            if(line.optBoolean("warrantyApplied")) Text("Garanti kapsamında", style = MaterialTheme.typography.labelSmall, color = status.success)
+                                        }
                                     }
                                     Text("${serviceQtyText(line.optDouble("quantity", 0.0))} ${line.optString("unitOfMeasureCode")}",
                                         style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
+                        // Ayıkband (7 Ara 2026): some services are shown to the customer with prices, others are invoiced later.
+                        if(priceInfo != null) {
+                            HorizontalDivider()
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Müşteriye fiyat gösterilsin", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(if(priceInfo.show) "Fiyatlar müşteriye gösterilir." else "Fiyat gösterilmez; fatura sonra gelir.",
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(priceInfo.show, { execute("setShowPrice", "showPrice" to it) }, enabled = !busy && detailReady)
+                            }
+                            if(priceInfo.show) {
+                                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    @Composable fun totalRow(label: String, amount: Double, bold: Boolean) = Row(Modifier.fillMaxWidth()) {
+                                        Text(label, style = if(bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if(bold) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+                                        Text(serviceMoneyText(amount, priceInfo.currency), style = if(bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if(bold) FontWeight.Bold else FontWeight.Normal)
+                                    }
+                                    totalRow("Ara toplam", priceInfo.net, false)
+                                    totalRow("KDV", priceInfo.vat, false)
+                                    totalRow("Genel toplam", priceInfo.gross, true)
+                                }
+                            }
+                        }
                     }
                 }
-                if(lines.any { it.optDouble("quantityShipped", 0.0) == 0.0 }) Text("Yanlış satırı silmek için üzerine uzun basın.",
+                if(shownLines.any { it.optDouble("quantityShipped", 0.0) == 0.0 }) Text("Yanlış satırı silmek için üzerine uzun basın.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // Notes the history does not cover (typed before the log existed, or not logged) are never hidden.
@@ -733,7 +774,7 @@ fun ServiceModule() {
         text = { Text(line.optString("description")) }, confirmButton = { Button({ deleteLine = null; execute("deleteLine", "lineNo" to line.optInt("lineNo")) }, enabled = !busy) { Text("Sil") } },
         dismissButton = { TextButton({ deleteLine = null }, enabled = !busy) { Text("Vazgeç") } }) }
     if(dialog == "Servisi Kaydet") AlertDialog(onDismissRequest = { if(!busy) dialog = "" }, title = { Text("Servisi kaydet") },
-        text = { Text(serviceClosingSummary(itemLines, lines, isSigned())) },
+        text = { Text(serviceClosingSummary(itemLines, lines, isSigned(), servicePriceInfo(order))) },
         confirmButton = { Button({ runJob {
             try {
                 val response = action("postShipment", "consume" to false)
@@ -746,6 +787,10 @@ fun ServiceModule() {
         if(closingFlow) Text("Son adım: müşteriye imzalatın, ardından servis kaydedilir.", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         StatusText(message)
+        servicePriceInfo(order)?.let { price ->
+            if(price.show) Text("Toplam: ${serviceMoneyText(price.gross, price.currency)} (KDV dahil)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            else Text("Fiyat müşteriye gösterilmiyor; fatura sonra gelir.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         ServiceSignature(busy, onSave = { attach(it, true) })
         if(closingFlow && !setup.requireSignature) TextButton({ closingFlow = false; message = ""; dialog = "Servisi Kaydet" }, enabled = !busy,
             modifier = Modifier.fillMaxWidth()) { Text("Müşteri yok — imzasız devam et") }
@@ -856,7 +901,27 @@ fun ServiceModule() {
             TextButton({ if(!busy) dialog = "" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Vazgeç") }
         }
     }
-    if(dialog.isNotBlank() && dialog !in listOf("Servisi Kaydet", "Müşteri İmzası", "Yeni Servis")) SheetScaffold(onDismiss = { dismissForm() }) {
+    if(dialog == "Arıza Satırı") AlertDialog(onDismissRequest = { if(!busy) dialog = "" }, title = { Text("Arıza satırı ekle") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusText(message)
+            OutlinedTextField(value("itemLineText"), { values = values + ("itemLineText" to it.take(100)) }, label = { Text("Arıza / yapılacak iş") },
+                minLines = 2, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        } },
+        confirmButton = { Button({ runJob {
+            val text = value("itemLineText").trim()
+            require(text.isNotBlank()) { "Arıza açıklaması girin." }
+            val before = itemLines.map { it.optInt("lineNo") }.toSet()
+            try {
+                action("addItemLine", "serviceItemNo" to "", "description" to text)
+                dialog = ""; message = "Arıza satırı eklendi."
+            } finally {
+                refreshAfterAction()
+                // The new line is the one worked on next.
+                itemLines.map { it.optInt("lineNo") }.firstOrNull { it !in before }?.let { selectedLine = it }
+            }
+        } }, enabled = !busy) { Text("Ekle") } },
+        dismissButton = { TextButton({ dialog = "" }, enabled = !busy) { Text("Vazgeç") } })
+    if(dialog.isNotBlank() && dialog !in listOf("Servisi Kaydet", "Müşteri İmzası", "Yeni Servis", "Arıza Satırı")) SheetScaffold(onDismiss = { dismissForm() }) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(dialog, style = MaterialTheme.typography.titleLarge)
             StatusText(message)

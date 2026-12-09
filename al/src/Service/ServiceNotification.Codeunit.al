@@ -333,7 +333,14 @@ codeunit 72107 "DOPSWHS Service Notification"
     local procedure AppendLines(var Html: TextBuilder; Header: Record "Service Header")
     var
         Line: Record "Service Line";
+        Pricing: Codeunit "DOPSWHS Service Pricing";
         KindText: Text;
+        PriceCell: Text;
+        LineNet: Decimal;
+        LineVat: Decimal;
+        TotalNet: Decimal;
+        TotalVat: Decimal;
+        Currency: Text;
     begin
         Line.SetRange("Document Type", Header."Document Type");
         Line.SetRange("Document No.", Header."No.");
@@ -341,6 +348,7 @@ codeunit 72107 "DOPSWHS Service Notification"
         Line.SetFilter(Quantity, '<>0');
         if not Line.FindSet() then
             exit;
+        Currency := Pricing.CurrencyOf(Header."Currency Code");
         Html.Append('<h3 style="font-size:15px;margin:16px 0 4px">' + Esc(WorkTitleTxt) + '</h3>');
         Html.Append('<table style="border-collapse:collapse;width:100%">');
         repeat
@@ -352,10 +360,58 @@ codeunit 72107 "DOPSWHS Service Notification"
                 else
                     KindText := OtherTxt;
             end;
+            PriceCell := '';
+            // The price column exists only when the order is set to show prices to the customer.
+            if Header."DOPSWHS Show Price" then begin
+                Pricing.LineAmounts(Line.Quantity, Line."Unit Price", Line."Line Discount %", Line."VAT %", Header."Prices Including VAT", LineNet, LineVat);
+                TotalNet += LineNet;
+                TotalVat += LineVat;
+                PriceCell := '<td style="' + CellStyle() + ';text-align:right;white-space:nowrap">' + Esc(MoneyText(LineNet, Currency));
+                if Line.Warranty and (Line."Line Discount Type" = Line."Line Discount Type"::"Warranty Disc.") then
+                    PriceCell += '<br><span style="color:#5b6476;font-size:12px">' + Esc(WarrantyTxt) + '</span>';
+                PriceCell += '</td>';
+            end;
             Html.Append('<tr><td style="' + CellStyle() + ';color:#5b6476;width:22%">' + Esc(KindText) + '</td><td style="' + CellStyle() + '">' + Esc(Line.Description) +
-                '</td><td style="' + CellStyle() + ';text-align:right;white-space:nowrap">' + Esc(NumText(Line.Quantity) + ' ' + Line."Unit of Measure Code") + '</td></tr>');
+                '</td><td style="' + CellStyle() + ';text-align:right;white-space:nowrap">' + Esc(NumText(Line.Quantity) + ' ' + Line."Unit of Measure Code") + '</td>' + PriceCell + '</tr>');
         until Line.Next() = 0;
+        if Header."DOPSWHS Show Price" then begin
+            Html.Append(TotalRow(SubtotalTxt, TotalNet, Currency, false));
+            Html.Append(TotalRow(VatTxt, TotalVat, Currency, false));
+            Html.Append(TotalRow(GrandTotalTxt, TotalNet + TotalVat, Currency, true));
+        end;
         Html.Append('</table>');
+    end;
+
+    local procedure TotalRow(Caption: Text; Amount: Decimal; Currency: Text; Bold: Boolean): Text
+    var
+        Weight: Text;
+    begin
+        if Bold then
+            Weight := ';font-weight:bold';
+        exit('<tr><td colspan="3" style="' + CellStyle() + ';text-align:right' + Weight + '">' + Esc(Caption) + '</td><td style="' + CellStyle() +
+            ';text-align:right;white-space:nowrap' + Weight + '">' + Esc(MoneyText(Amount, Currency)) + '</td></tr>');
+    end;
+
+    /// <summary>
+    /// "4.500,00 TL". Written by hand: the terminal session runs in en-US, where Format would print
+    /// "4,500.00", which reads as 4,5 lira to a Turkish customer.
+    /// </summary>
+    local procedure MoneyText(Amount: Decimal; Currency: Text): Text
+    var
+        Cents: BigInteger;
+        Whole: Text;
+        Grouped: Text;
+        Sign: Text;
+    begin
+        Cents := Round(Abs(Amount) * 100, 1, '=');
+        Whole := Format(Cents div 100, 0, 9);
+        while StrLen(Whole) > 3 do begin
+            Grouped := '.' + CopyStr(Whole, StrLen(Whole) - 2) + Grouped;
+            Whole := CopyStr(Whole, 1, StrLen(Whole) - 3);
+        end;
+        if Amount < 0 then
+            Sign := '-';
+        exit(Sign + Whole + Grouped + ',' + PadStr('', 2 - StrLen(Format(Cents mod 100, 0, 9)), '0') + Format(Cents mod 100, 0, 9) + ' ' + Currency);
     end;
 
     local procedure AppendChecklist(var Html: TextBuilder; OrderNo: Code[20])
@@ -492,6 +548,10 @@ codeunit 72107 "DOPSWHS Service Notification"
         LaborTxt: Label 'İşçilik';
         PartTxt: Label 'Parça';
         OtherTxt: Label 'Diğer';
+        WarrantyTxt: Label 'Garanti kapsamında';
+        SubtotalTxt: Label 'Ara toplam';
+        VatTxt: Label 'KDV';
+        GrandTotalTxt: Label 'Genel toplam';
         ChecklistTitleTxt: Label 'Kontrol listesi';
         NotesTitleTxt: Label 'Notlar';
         FooterTxt: Label 'Bu e-posta %1 servis sistemi tarafından otomatik gönderilmiştir.', Comment = '%1 = Şirket adı';

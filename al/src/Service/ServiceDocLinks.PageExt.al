@@ -64,6 +64,11 @@ pageextension 72122 "DOPSWHS Svc Order Card" extends "Service Order"
                 Importance = Promoted;
                 ToolTip = 'The sales order this service is for. The service summary is prepared with reference to it.';
             }
+            field("DOPSWHS Show Price"; Rec."DOPSWHS Show Price")
+            {
+                ApplicationArea = DOPSWHSService;
+                ToolTip = 'On: the customer sees unit prices and totals (terminal signature screen, service summary, e-mail). Off: no price is shown and the service is invoiced later. The prices stay on the lines either way.';
+            }
         }
     }
     actions

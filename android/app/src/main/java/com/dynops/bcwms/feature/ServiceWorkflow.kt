@@ -260,7 +260,7 @@ fun serviceAfterFinish(openItems: Int, allowTerminalPosting: Boolean, signed: Bo
 }
 
 /** What "Servisi Kaydet" will record: each equipment with its result, parts and labor, and the signature. */
-fun serviceClosingSummary(itemLines: List<JSONObject>, lines: List<JSONObject>, signed: Boolean): String {
+fun serviceClosingSummary(itemLines: List<JSONObject>, lines: List<JSONObject>, signed: Boolean, price: ServicePriceInfo? = null): String {
     val out = StringBuilder()
     itemLines.forEach { item ->
         val name = item.optString("description").ifBlank { item.optString("serviceItemNo") }
@@ -275,8 +275,18 @@ fun serviceClosingSummary(itemLines: List<JSONObject>, lines: List<JSONObject>, 
     val posted = lines.filter { serviceEnumName(it.optString("type")).let { t -> t == "Item" || t == "Resource" } }
     if (posted.isNotEmpty()) {
         out.append('\n')
-        posted.forEach { out.append("• ").append(it.optString("description")).append(": ")
-            .append(serviceQtyText(it.optDouble("quantity", 0.0))).append(' ').append(it.optString("unitOfMeasureCode")).append('\n') }
+        posted.forEach { line ->
+            out.append("• ").append(line.optString("description")).append(": ")
+                .append(serviceQtyText(line.optDouble("quantity", 0.0))).append(' ').append(line.optString("unitOfMeasureCode"))
+            if (price?.show == true) out.append(" — ").append(serviceMoneyText(line.optDouble("lineAmount", 0.0)))
+            out.append('\n')
+        }
+    }
+    // Ayıkband (7 Ara 2026): the customer is shown the total only when the order is set to show prices.
+    if (price != null) {
+        out.append('\n')
+        if (price.show) out.append("Toplam: ").append(serviceMoneyText(price.gross, price.currency)).append(" (KDV dahil)\n")
+        else out.append("Fiyat müşteriye gösterilmiyor; fatura sonra gelir.\n")
     }
     out.append('\n').append(if (signed) "Müşteri imzası: alındı" else "Müşteri imzası: yok").append('\n')
     out.append("\nParçalar stoktan düşer, işçilik kaydedilir, iş listeden çıkar. Fatura ofiste kesilir.")
@@ -419,3 +429,41 @@ fun serviceShouldTrack(intervalMinutes: Int, jobOpen: Boolean, started: Boolean,
  */
 fun serviceTrackWaitMs(intervalMs: Long, lastAtMs: Long, nowMs: Long): Long =
     if (intervalMs <= 0) Long.MAX_VALUE else if (lastAtMs <= 0 || lastAtMs > nowMs) intervalMs else (lastAtMs + intervalMs - nowMs).coerceIn(0, intervalMs)
+
+// ---- BC 1.14.0.21: price shown to the customer or not, per service order.
+
+/** What the order says about prices: [show] false = the customer sees none and the service is invoiced later. */
+data class ServicePriceInfo(val show: Boolean, val net: Double = 0.0, val vat: Double = 0.0, val gross: Double = 0.0, val currency: String = "")
+
+/** Null on a BC without the option (older than 1.14.0.21): nothing about prices is shown then. */
+fun servicePriceInfo(order: JSONObject?): ServicePriceInfo? {
+    if (order == null || !order.has("showPrice") || order.isNull("showPrice")) return null
+    val show = order.optBoolean("showPrice")
+    if (!show) return ServicePriceInfo(false)
+    return ServicePriceInfo(true, order.optDouble("priceNet", 0.0), order.optDouble("priceVat", 0.0), order.optDouble("priceGross", 0.0),
+        serviceText(order, "priceCurrency"))
+}
+
+/** "4.500,00 TL": Turkish grouping, two decimals. */
+fun serviceMoneyText(value: Double, currency: String = ""): String {
+    val symbols = java.text.DecimalFormatSymbols(java.util.Locale.forLanguageTag("tr-TR"))
+    val number = java.text.DecimalFormat("#,##0.00", symbols).format(if (value.isFinite()) value else 0.0)
+    return if (currency.isBlank()) number else "$number $currency"
+}
+
+/** "1.500,00 × 2 = 3.000,00"; blank when the line has no price (a part that was never priced). */
+fun serviceLinePriceText(line: JSONObject): String {
+    val unit = line.optDouble("unitPrice", 0.0)
+    if (!unit.isFinite() || unit == 0.0) return ""
+    val discount = line.optDouble("lineDiscountPercent", 0.0)
+    val base = "${serviceMoneyText(unit)} × ${serviceQtyText(line.optDouble("quantity", 0.0))}"
+    val off = if (discount > 0.0) " −%${serviceQtyText(discount)}" else ""
+    return "$base$off = ${serviceMoneyText(line.optDouble("lineAmount", 0.0))}"
+}
+
+/**
+ * Worksheet lines of the equipment being worked on. With one service item line the order has
+ * nothing to tell apart and every line shows; a line without a service item line belongs to the order.
+ */
+fun serviceLinesForItem(lines: List<JSONObject>, itemLineCount: Int, selectedLine: Int): List<JSONObject> =
+    if (itemLineCount <= 1) lines else lines.filter { it.optInt("serviceItemLineNo") == selectedLine || it.optInt("serviceItemLineNo") == 0 }

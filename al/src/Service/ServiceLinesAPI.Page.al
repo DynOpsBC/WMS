@@ -35,13 +35,42 @@ page 72107 "DOPSWHS Service Lines API"
                 field(quantityInvoiced; Rec."Quantity Invoiced") { Caption = 'quantityInvoiced'; }
                 field(workTypeCode; Rec."Work Type Code") { Caption = 'workTypeCode'; }
                 field(type; typeValue) { Caption = 'type'; }
+                // 1.14.0.21 — zero/false unless the order is set to show prices to the customer.
+                field(unitPrice; unitPriceValue) { Caption = 'unitPrice'; }
+                field(lineDiscountPercent; discountValue) { Caption = 'lineDiscountPercent'; }
+                field(lineAmount; lineAmountValue) { Caption = 'lineAmount'; }
+                field(vatPercent; vatPercentValue) { Caption = 'vatPercent'; }
+                field(warrantyApplied; warrantyValue) { Caption = 'warrantyApplied'; }
             }
         }
     }
     trigger OnAfterGetRecord()
+    var
+        Header: Record "Service Header";
+        VatAmount: Decimal;
     begin
         typeValue := Rec.Type.Names.Get(Rec.Type.Ordinals.IndexOf(Rec.Type.AsInteger()));
+        Clear(unitPriceValue);
+        Clear(discountValue);
+        Clear(lineAmountValue);
+        Clear(vatPercentValue);
+        Clear(warrantyValue);
+        if not Header.Get(Rec."Document Type", Rec."Document No.") then
+            exit;
+        if not Header."DOPSWHS Show Price" then
+            exit;
+        unitPriceValue := Rec."Unit Price";
+        discountValue := Rec."Line Discount %";
+        vatPercentValue := Rec."VAT %";
+        warrantyValue := Rec.Warranty and (Rec."Line Discount Type" = Rec."Line Discount Type"::"Warranty Disc.");
+        Pricing.LineAmounts(Rec.Quantity, Rec."Unit Price", Rec."Line Discount %", Rec."VAT %", Header."Prices Including VAT", lineAmountValue, VatAmount);
     end;
     var
+        Pricing: Codeunit "DOPSWHS Service Pricing";
         typeValue: Text;
+        unitPriceValue: Decimal;
+        discountValue: Decimal;
+        lineAmountValue: Decimal;
+        vatPercentValue: Decimal;
+        warrantyValue: Boolean;
 }

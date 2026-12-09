@@ -57,6 +57,13 @@ tableextension 72121 "DOPSWHS Svc Header Sales Order" extends "Service Header"
                     ServiceMgt.PlanFromHeader(Rec, "DOPSWHS Planned Technician");
             end;
         }
+        // Ayıkband (7 Ara 2026): some services are shown to the customer with prices, others are
+        // invoiced later and the customer sees no price. Chosen per order, on the card or the terminal.
+        field(72105; "DOPSWHS Show Price"; Boolean)
+        {
+            Caption = 'Show Price to Customer';
+            DataClassification = CustomerContent;
+        }
     }
 }
 
@@ -67,6 +74,12 @@ tableextension 72122 "DOPSWHS Svc Shpt. Sales Order" extends "Service Shipment H
         field(72101; "DOPSWHS Sales Order No."; Code[20])
         {
             Caption = 'Sales Order No.';
+            DataClassification = CustomerContent;
+        }
+        // Same number as on the Service Header: posting carries the choice over to the shipment.
+        field(72105; "DOPSWHS Show Price"; Boolean)
+        {
+            Caption = 'Show Price to Customer';
             DataClassification = CustomerContent;
         }
     }

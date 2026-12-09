@@ -44,6 +44,8 @@ table 72100 "DOPSWHS Service Setup"
         // The terminal sends its position every few minutes while a job is in progress (privacy switch).
         field(28; "Track Location While Working"; Boolean) { Caption = 'Track Location While Working'; }
         field(29; "Track Interval (Minutes)"; Integer) { Caption = 'Track Interval (Minutes)'; InitValue = 10; MinValue = 1; MaxValue = 120; }
+        // New service orders start with "Show Price to Customer" set to this value.
+        field(30; "Show Prices by Default"; Boolean) { Caption = 'Show Prices to Customer by Default'; }
     }
     keys { key(PK; "Primary Key") { Clustered = true; } }
     procedure GetSetup()

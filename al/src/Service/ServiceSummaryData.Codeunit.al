@@ -7,6 +7,9 @@ codeunit 72106 "DOPSWHS Service Summary Data"
 {
     Access = Internal;
 
+    var
+        Pricing: Codeunit "DOPSWHS Service Pricing";
+
     procedure BuildJson(ServiceOrderNo: Code[20]; SalesOrderNo: Code[20]): Text
     var
         Root: JsonObject;
@@ -124,6 +127,8 @@ codeunit 72106 "DOPSWHS Service Summary Data"
             Order.Add('status', StatusName(Header, LastShipmentNo <> ''));
             Order.Add('salesOrderNo', Header."DOPSWHS Sales Order No.");
             Order.Add('items', LiveItemsJson(Header));
+            Order.Add('showPrice', Header."DOPSWHS Show Price");
+            Order.Add('currency', Pricing.CurrencyOf(Header."Currency Code"));
             Order.Add('lines', LiveLinesJson(Header));
         end else
             if LastShipmentNo <> '' then begin
@@ -140,7 +145,9 @@ codeunit 72106 "DOPSWHS Service Summary Data"
                 Order.Add('status', 'closed');
                 Order.Add('salesOrderNo', Shipment."DOPSWHS Sales Order No.");
                 Order.Add('items', PostedItemsJson(LastShipmentNo));
-                Order.Add('lines', PostedLinesJson(OrderNo));
+                Order.Add('showPrice', Shipment."DOPSWHS Show Price");
+                Order.Add('currency', Pricing.CurrencyOf(Shipment."Currency Code"));
+                Order.Add('lines', PostedLinesJson(OrderNo, Shipment."DOPSWHS Show Price", Shipment."Prices Including VAT"));
             end else begin
                 // Only the log is left (order deleted without a shipment).
                 Entry.SetCurrentKey("Service Order No.", "Entry No.");
@@ -251,22 +258,28 @@ codeunit 72106 "DOPSWHS Service Summary Data"
     var
         Line: Record "Service Line";
         Lines: JsonArray;
+        LineObj: JsonObject;
     begin
         Line.SetRange("Document Type", Header."Document Type");
         Line.SetRange("Document No.", Header."No.");
         Line.SetFilter(Type, '<>%1', Line.Type::" ");
         if Line.FindSet() then
             repeat
-                Lines.Add(LineJson(Line.Type = Line.Type::Resource, Line.Type = Line.Type::Item, Line."No.", Line.Description,
-                    Line.Quantity, Line."Unit of Measure Code", Line."Service Item Line No."));
+                LineObj := LineJson(Line.Type = Line.Type::Resource, Line.Type = Line.Type::Item, Line."No.", Line.Description,
+                    Line.Quantity, Line."Unit of Measure Code", Line."Service Item Line No.");
+                if Header."DOPSWHS Show Price" then
+                    AddPrice(LineObj, Line.Quantity, Line."Unit Price", Line."Line Discount %", Line."VAT %", Header."Prices Including VAT",
+                        Line.Warranty and (Line."Line Discount Type" = Line."Line Discount Type"::"Warranty Disc."));
+                Lines.Add(LineObj);
             until Line.Next() = 0;
         exit(Lines);
     end;
 
-    local procedure PostedLinesJson(OrderNo: Code[20]): JsonArray
+    local procedure PostedLinesJson(OrderNo: Code[20]; ShowPrice: Boolean; PricesIncludingVAT: Boolean): JsonArray
     var
         Line: Record "Service Shipment Line";
         Lines: JsonArray;
+        LineObj: JsonObject;
     begin
         Line.SetRange("Order No.", OrderNo);
         // An undone shipment leaves a +/- pair of correction lines; neither is work that was done.
@@ -274,10 +287,28 @@ codeunit 72106 "DOPSWHS Service Summary Data"
         Line.SetFilter(Type, '<>%1', Line.Type::" ");
         if Line.FindSet() then
             repeat
-                Lines.Add(LineJson(Line.Type = Line.Type::Resource, Line.Type = Line.Type::Item, Line."No.", Line.Description,
-                    Line.Quantity, Line."Unit of Measure Code", Line."Service Item Line No."));
+                LineObj := LineJson(Line.Type = Line.Type::Resource, Line.Type = Line.Type::Item, Line."No.", Line.Description,
+                    Line.Quantity, Line."Unit of Measure Code", Line."Service Item Line No.");
+                if ShowPrice then
+                    AddPrice(LineObj, Line.Quantity, Line."Unit Price", Line."Line Discount %", Line."VAT %", PricesIncludingVAT,
+                        Line.Warranty and (Line."Line Discount Type" = Line."Line Discount Type"::"Warranty Disc."));
+                Lines.Add(LineObj);
             until Line.Next() = 0;
         exit(Lines);
+    end;
+
+    /// <summary>Unit price, discount, net amount and VAT of a line; only written while the order shows prices.</summary>
+    local procedure AddPrice(var Line: JsonObject; Quantity: Decimal; UnitPrice: Decimal; DiscountPct: Decimal; VatPct: Decimal; PricesIncludingVAT: Boolean; Warranty: Boolean)
+    var
+        Net: Decimal;
+        Vat: Decimal;
+    begin
+        Pricing.LineAmounts(Quantity, UnitPrice, DiscountPct, VatPct, PricesIncludingVAT, Net, Vat);
+        Line.Add('unitPrice', UnitPrice);
+        Line.Add('discountPercent', DiscountPct);
+        Line.Add('warranty', Warranty);
+        Line.Add('net', Net);
+        Line.Add('vat', Vat);
     end;
 
     local procedure LineJson(IsLabor: Boolean; IsPart: Boolean; No: Code[20]; Description: Text; Quantity: Decimal; UnitOfMeasure: Code[10]; ItemLineNo: Integer): JsonObject

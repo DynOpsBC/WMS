@@ -911,6 +911,65 @@ codeunit 72100 "DOPSWHS Service Terminal Mgt"
         exit(Line."Line No.");
     end;
 
+    /// <summary>
+    /// Ayıkband (7 Ara 2026): whether the customer sees prices on this order (terminal, summary,
+    /// e-mail). Allowed until the order is invoiced, also after the work is finished: the
+    /// technician decides it at the customer, when he knows how the job will be billed.
+    /// </summary>
+    procedure SetShowPrice(OrderNo: Code[20]; ShowPrice: Boolean)
+    var
+        Header: Record "Service Header";
+    begin
+        Header.Get(Header."Document Type"::Order, OrderNo);
+        AssertCanWork(OrderNo);
+        if Header."DOPSWHS Show Price" = ShowPrice then
+            exit;
+        Header."DOPSWHS Show Price" := ShowPrice;
+        Header.Modify();
+    end;
+
+    /// <summary>
+    /// A further fault on the same order (a second service item line): the customer reports one
+    /// more problem, or one more piece of equipment, while the technician is on site. Parts and
+    /// labor are entered per line, as on the office card.
+    /// </summary>
+    procedure AddItemLine(OrderNo: Code[20]; ServiceItemNo: Code[20]; LineDescription: Text): Integer
+    var
+        Header: Record "Service Header";
+        ItemLine: Record "Service Item Line";
+        ServiceItem: Record "Service Item";
+        LastLine: Record "Service Item Line";
+        NextNo: Integer;
+    begin
+        GetWritableOrder(Header, OrderNo);
+        AssertCanWork(OrderNo);
+        LineDescription := LineDescription.Trim();
+        if (LineDescription = '') and (ServiceItemNo = '') then
+            Error(DescriptionRequiredErr);
+        if ServiceItemNo <> '' then begin
+            ServiceItem.Get(ServiceItemNo);
+            if ServiceItem."Customer No." <> Header."Customer No." then
+                Error(ServiceItemCustomerErr, ServiceItemNo, Header."Customer No.");
+        end;
+        LastLine.SetRange("Document Type", LastLine."Document Type"::Order);
+        LastLine.SetRange("Document No.", OrderNo);
+        if LastLine.FindLast() then
+            NextNo := LastLine."Line No.";
+        ItemLine.Init();
+        ItemLine."Document Type" := Header."Document Type";
+        ItemLine."Document No." := Header."No.";
+        ItemLine."Line No." := NextNo + 10000;
+        if ServiceItemNo <> '' then
+            ItemLine.Validate("Service Item No.", ServiceItemNo);
+        if LineDescription <> '' then
+            ItemLine.Validate(Description, CopyStr(LineDescription, 1, MaxStrLen(ItemLine.Description)));
+        ItemLine.Validate(Priority, Header.Priority);
+        ItemLine.Insert(true);
+        ServiceSla.ApplyDefaultResponse(ItemLine);
+        ServiceLog.Add(OrderNo, ItemLine."Line No.", Enum::"DOPSWHS Service Log Type"::Created, DescriptionOrCode(ItemLine.Description, ItemLine."Service Item No."));
+        exit(ItemLine."Line No.");
+    end;
+
     procedure DeleteLine(OrderNo: Code[20]; LineNo: Integer)
     var
         Line: Record "Service Line";
