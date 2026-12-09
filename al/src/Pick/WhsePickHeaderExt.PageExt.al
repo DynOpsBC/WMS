@@ -4,6 +4,16 @@ pageextension 72311 "DOPSWHS Whse Pick Header Ext" extends "Warehouse Pick"
     {
         addlast(General)
         {
+            field("DOPSWHS Source Document"; Rec."DOPSWHS Source Document")
+            {
+                ApplicationArea = All;
+                ToolTip = 'Toplamanın istinaden açıldığı kaynak belge türü (ör. Üretim Tüketimi).';
+            }
+            field("DOPSWHS Source No."; Rec."DOPSWHS Source No.")
+            {
+                ApplicationArea = All;
+                ToolTip = 'Toplamanın istinaden açıldığı kaynak belge no. (ör. UR000416).';
+            }
             field("DOPSWHS Assigned User"; Rec."Assigned User ID")
             {
                 ApplicationArea = All;

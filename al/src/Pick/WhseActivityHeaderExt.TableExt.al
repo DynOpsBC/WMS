@@ -51,5 +51,21 @@ tableextension 72429 "DOPSWHS Whse Activity Hdr Ext" extends "Warehouse Activity
                         LP."No.", LP."Assigned Document Type", LP."Assigned Document No.");
             end;
         }
-    }
+        // DKC (9 Ara 2026): toplamanın hangi belgeye istinaden açıldığı başlıkta
+        // görünsün (ör. Üretim Tüketimi UR000416). Satırlardan okunur (yazılmaz).
+        field(72403; "DOPSWHS Source No."; Code[20])
+        {
+            Caption = 'Kaynak Belge No.';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Warehouse Activity Line"."Source No." where("Activity Type" = field(Type), "No." = field("No."), "Source No." = filter(<> '')));
+            Editable = false;
+        }
+        field(72404; "DOPSWHS Source Document"; Enum "Warehouse Activity Source Document")
+        {
+            Caption = 'Kaynak Belge Türü';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Warehouse Activity Line"."Source Document" where("Activity Type" = field(Type), "No." = field("No."), "Source No." = filter(<> '')));
+            Editable = false;
+        }
+}
 }

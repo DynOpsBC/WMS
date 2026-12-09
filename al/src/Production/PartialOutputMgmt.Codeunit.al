@@ -348,10 +348,11 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
                 NeedQty := Round(Comp."Expected Quantity" * OutputBase / Line."Quantity (Base)", 0.00001);
             if NeedQty > Comp."Remaining Quantity" then
                 NeedQty := Comp."Remaining Quantity";
-            if NeedQty > 0 then begin
-                CheckPicked(Comp, NeedQty);
+            // DKC (9 Ara 2026): toplama zorunlu lokasyonda yalnız toplanmış kadar tüketilir;
+            // hiç toplanmamışsa tüketim atlanır, çıktı yine kaydedilir (etiket basılabilsin).
+            NeedQty := PickedLimit(Comp, NeedQty);
+            if NeedQty > 0 then
                 AddConsumptionLines(Comp, Request, NeedQty, TemplateName, BatchName, NextLineNo);
-            end;
         until Comp.Next() = 0;
         Journal.SetRange("Journal Template Name", TemplateName);
         Journal.SetRange("Journal Batch Name", BatchName);
@@ -361,21 +362,24 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
         PostBatch.Run(Journal);
     end;
 
-    local procedure CheckPicked(var Comp: Record "Prod. Order Component"; NeedQty: Decimal)
+    local procedure PickedLimit(var Comp: Record "Prod. Order Component"; NeedQty: Decimal): Decimal
     var
         Location: Record Location;
         Available: Decimal;
     begin
         if not Location.Get(Comp."Location Code") then
-            exit;
+            exit(NeedQty);
         if not (Location."Directed Put-away and Pick" or
                 (Location."Prod. Consump. Whse. Handling" = Location."Prod. Consump. Whse. Handling"::"Warehouse Pick (mandatory)"))
         then
-            exit;
+            exit(NeedQty);
         Comp.CalcFields("Act. Consumption (Qty)");
         Available := Comp."Qty. Picked" - Comp."Act. Consumption (Qty)";
+        if Available <= 0 then
+            exit(0);
         if NeedQty > Available then
-            Error(NotPickedErr, Comp."Item No.", NeedQty, Comp."Unit of Measure Code", Available);
+            exit(Available);
+        exit(NeedQty);
     end;
 
     local procedure AddConsumptionLines(Comp: Record "Prod. Order Component"; Request: Record "DOPSWHS Prod Output Request"; NeedQty: Decimal; TemplateName: Code[10]; BatchName: Code[10]; var NextLineNo: Integer)
@@ -528,7 +532,6 @@ codeunit 72234 "DOPSWHS Partial Output Mgmt"
     end;
 
     var
-        NotPickedErr: Label '%1 bileşeni toplanmamış: bu çıktı için %2 %3 gerekiyor, üretim alanına toplanıp tüketilmemiş %4. Önce bu emrin toplamasını yapın.', Comment = '%1 = Madde, %2 = Gereken, %3 = Birim, %4 = Toplanan';
         NoLotStockErr: Label '%1 bileşeninin %2 lokasyonunda lotlu stoğu yetmiyor (%3 %4 eksik). Bileşeni toplayıp tekrar deneyin.', Comment = '%1 = Madde, %2 = Lokasyon, %3 = Eksik, %4 = Birim';
         SerialCompErr: Label '%1 bileşeni seri numarası takipli; otomatik tüketilemez. BC''de elle tüketin.', Comment = '%1 = Madde';
 }
