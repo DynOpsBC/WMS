@@ -34,6 +34,8 @@ page 72092 "DOPSWHS Pick API"
                 field(mainLpNo; Rec."DOPSWHS Main LP No.") { Caption = 'mainLpNo'; Editable = false; }
                 field(sourceSummary; SourceSummary) { Caption = 'sourceSummary'; }
                 field(sourceNo; SourceNo) { Caption = 'sourceNo'; }
+                field(headerSourceNo; Rec."DOPSWHS Source No.") { Caption = 'headerSourceNo'; Editable = false; }
+                field(headerSourceDocument; Rec."DOPSWHS Source Document") { Caption = 'headerSourceDocument'; Editable = false; }
                 field(status; StatusText) { Caption = 'status'; }
                 field(dueDate; DueDate) { Caption = 'dueDate'; }
                 field(percentComplete; PercentComplete) { Caption = 'percentComplete'; }
