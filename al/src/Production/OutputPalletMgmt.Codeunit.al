@@ -709,14 +709,12 @@ codeunit 72487 "DOPSWHS Output Pallet Mgmt"
         Header: Record "Warehouse Activity Header";
         ActivityLine: Record "Warehouse Activity Line";
     begin
+        // DKC (9 Ara 2026): bir üretimin bütün paletleri tek yerleştirme belgesinde.
+        // Belge ilk palette operatöre atanıp diğer operatörler engelleniyordu
+        // ("PU000775, DENİZ kullanıcısına atanmış"). Paletle yerleştirme yalnız bu
+        // paletin kutu satırlarını kaydeder; belge ataması ne değiştirilir ne de engeller.
         Header.LockTable();
         Header.Get(Header.Type::"Put-away", PutAwayNo);
-        if (Header."Assigned User ID" <> '') and (Header."Assigned User ID" <> OperatorUserId) then
-            Error('Yerleştirme belgesi %1, %2 kullanıcısına atanmış; palet taşınamaz.', PutAwayNo, Header."Assigned User ID");
-        if Header."Assigned User ID" = '' then begin
-            Header."Assigned User ID" := CopyStr(OperatorUserId, 1, MaxStrLen(Header."Assigned User ID"));
-            Header.Modify(true);
-        end;
 
         ActivityLine.SetRange("Activity Type", ActivityLine."Activity Type"::"Put-away");
         ActivityLine.SetRange("No.", PutAwayNo);
