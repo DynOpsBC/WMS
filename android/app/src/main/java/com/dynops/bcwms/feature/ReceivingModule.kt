@@ -899,12 +899,13 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
             expiryEnabled = bulkLine.optBoolean("expirationDateEnabled"),
             expiryRequired = bulkLine.optBoolean("expirationDateRequired"),
             onDismiss = { bulkLpTarget = null },
-            onSubmit = { expectedQty, rows ->
+            onSubmit = { expectedQty, rows, selectedTemplate ->
                 bulkLpTarget = null
                 scope.launch {
                     busy = true
-                    status = "Boş palet LP taslakları hazırlanıyor..."
-                    val template = resolveLpTemplate(context, LpPurpose.PALLET)
+                    status = "Boş LP taslakları hazırlanıyor..."
+                    val template = selectedTemplate.ifBlank { resolveLpTemplate(context, LpPurpose.PALLET).orEmpty() }
+                        .ifBlank { null }
                     if (template == null) {
                         busy = false
                         status = "HATA: Uygun palet şablonu belirlenemedi."

@@ -12,7 +12,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.dynops.bcwms.BcApi
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -170,9 +172,24 @@ internal fun BulkReceiptLpSheet(
     expiryEnabled: Boolean,
     expiryRequired: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (expectedQty: Double, rows: List<BulkReceiptLpRow>) -> Unit,
+    onSubmit: (expectedQty: Double, rows: List<BulkReceiptLpRow>, templateCode: String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    // BADE (10 Ara 2026, Merve): palet yerine ÇUVAL / BİDON / VARİL gibi şablon seçilebilsin.
+    // Varsayılan eski davranıştır (palet şablonu); liste alınamazsa çağıran palet şablonunu çözer.
+    var templates by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var templateCode by remember { mutableStateOf("") }
+    var templateExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val page = BcApi.getAllPages(context, "licensePlateTemplates?\$top=100&\$select=code,description")
+        if (page.complete) {
+            templates = page.rows.map { it.optString("code").trim() to it.optString("description") }
+                .filter { it.first.isNotBlank() }
+            if (templateCode.isBlank())
+                templateCode = chooseLpTemplate(templates, LpPurpose.PALLET) ?: templates.firstOrNull()?.first.orEmpty()
+        }
+    }
     var nextLpId by remember { mutableIntStateOf(2) }
     var receiptQtyText by remember(maxExpectedQty) { mutableStateOf(fmtBulkQty(maxExpectedQty)) }
     var palletCountText by remember { mutableStateOf("1") }
@@ -240,6 +257,34 @@ internal fun BulkReceiptLpSheet(
                 )
             }
             Spacer(Modifier.height(10.dp))
+
+            if (templates.isNotEmpty()) {
+                ExposedDropdownMenuBox(
+                    expanded = templateExpanded,
+                    onExpandedChange = { templateExpanded = !templateExpanded },
+                ) {
+                    OutlinedTextField(
+                        value = templates.firstOrNull { it.first == templateCode }
+                            ?.let { (code, description) -> if (description.isBlank()) code else "$code · $description" }
+                            ?: templateCode,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("LP şablonu") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(templateExpanded) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().menuAnchor().testTag("bulkReceiptTemplate"),
+                    )
+                    ExposedDropdownMenu(expanded = templateExpanded, onDismissRequest = { templateExpanded = false }) {
+                        templates.forEach { (code, description) ->
+                            DropdownMenuItem(
+                                text = { Text(if (description.isBlank()) code else "$code · $description") },
+                                onClick = { templateCode = code; templateExpanded = false },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
 
             Text("Otomatik dağıtım", fontWeight = FontWeight.Bold)
             Row(
@@ -427,7 +472,7 @@ internal fun BulkReceiptLpSheet(
             Row(Modifier.padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("İptal") }
                 Button(
-                    onClick = { onSubmit(expectedQty, rows) },
+                    onClick = { onSubmit(expectedQty, rows, templateCode) },
                     enabled = canSubmit,
                     modifier = Modifier.weight(1f),
                 ) { Text("${drafts.size} LP Taslağı Hazırla") }
