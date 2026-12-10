@@ -55,6 +55,7 @@ codeunit 72034 "DOPSWHS Upgrade"
         PrintCleanup: Codeunit "DOPSWHS Print Queue Cleanup";
         AzurePrintWorker: Codeunit "DOPSWHS Azure Print Worker";
         Edition: Codeunit "DOPSWHS Edition";
+        BadeYlpRange: Codeunit "DOPSWHS BADE YLP Range";
         ModuleInfo: ModuleInfo;
     begin
         if not Setup.Get('') then begin
@@ -91,6 +92,8 @@ codeunit 72034 "DOPSWHS Upgrade"
             RebuildBinCurrentLPNos();
         if ModuleInfo.DataVersion() < Version.Create(1, 14, 1, 89) then
             EnsureProductionLPBinRows();
+        if ModuleInfo.DataVersion() < Version.Create(1, 14, 1, 198) then
+            BadeYlpRange.Apply();           // BS Üretim / BS Group YLP aralığı (yalnız bu iki şirket)
         // Existing 1.14.1.80+ tenants have already run these seeds. Repeating them
         // on every patch upgrade writes config rows and may reschedule job queue
         // entries while users and background jobs are active.

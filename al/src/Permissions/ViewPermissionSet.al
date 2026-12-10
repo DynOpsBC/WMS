@@ -110,6 +110,7 @@ permissionset 72096 "DOPSWHS-VIEW"
         page "DOPSWHS LP Bin Contents" = X,
         page "DOPSWHS LP Bin Lines" = X,
         page "DOPSWHS LP Template API" = X,
+        page "DOPSWHS LP Series Category API" = X,
         page "DOPSWHS Receipt API" = X,
         page "DOPSWHS Receipt Line API" = X,
         page "DOPSWHS PutAway API" = X,
