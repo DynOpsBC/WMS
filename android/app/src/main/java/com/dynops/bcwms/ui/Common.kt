@@ -56,6 +56,7 @@ fun OperationDocumentCard(
     onClick: () -> Unit,
     status: String = "",
     progressPercent: Int? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Card(
         onClick = onClick,
@@ -100,6 +101,7 @@ fun OperationDocumentCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            content?.invoke(this)
             progressPercent?.let { percent ->
                 Spacer(Modifier.height(9.dp))
                 LinearProgressIndicator(

@@ -39,9 +39,14 @@ internal fun shipmentPostCommitted(actionOk: Boolean, verificationHttpCode: Int?
 @Composable
 fun PutAwayModule() {
     val context = LocalContext.current
+    // Element 4 (11 Ara 2026): yerleştirme DKC'deki gibi — belge kartında ürün adları,
+    // Palet Yerleştir, ekranın tamamı kayar. BADE'de kapalı; BADE ekranı aynen kalır.
+    val dkcPutAway = com.dynops.bcwms.hasFeature(com.dynops.bcwms.TenantFeature.DkcPutAway)
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<String?>(null) }
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var productPreviews by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var previewLoading by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
@@ -49,8 +54,14 @@ fun PutAwayModule() {
     // 20 belgelik listede aramak zorunda kalmasın (UAT pa-01).
     var mineOnly by remember { mutableStateOf(true) }
     var myUser by remember { mutableStateOf("") }
+    var palletOpen by remember { mutableStateOf(false) }
+    // Palet Yerleştir yalnız BC paketi destekliyorsa görünür (eski pakette gizli kalır).
+    var palletSupported by remember { mutableStateOf(false) }
 
     fun load() {
+        // Liste isteğini bekletmeden sorulur; destek görülene kadar her yenilemede yeniden denenir
+        // (geçici bağlantı hatası düğmeyi ekran kapanana kadar gizli bırakmasın).
+        if (dkcPutAway && !palletSupported) scope.launch { palletSupported = palletPutAwaySupported(context) }
         scope.launch {
             loading = true; status = "Yükleniyor..."
             if (myUser.isBlank()) myUser = BcApi.currentUserId(context).trim()
@@ -78,7 +89,8 @@ fun PutAwayModule() {
     if (sel != null) { PutAwayDocument(no = sel, onBack = { selected = null; load() }); return }
 
     DocListScanHandler(
-        enabled = true,
+        // Palet penceresi açıkken okutma yalnız o pencerenin alanlarına düşer.
+        enabled = !palletOpen,
         linesEndpoint = "putAwayLines",
         documentsEndpoint = "putAways",
         acceptDocTypes = setOf("putaway"),
@@ -101,11 +113,36 @@ fun PutAwayModule() {
     )
     val shownRows = itemDocs?.let { f -> scoped.filter { it.optString("no") in f.second } } ?: scoped
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+    // DKC'den: yalnız gösterilen belgelerin ürünleri okunur. Liste yenilenince ya da
+    // süzülünce yeniden başlar/iptal olur; eski istek yeni adların üzerine yazamaz.
+    val shownDocumentNos = if (dkcPutAway) shownRows.map { it.optString("no") }.filter { it.isNotBlank() }.distinct() else emptyList()
+    LaunchedEffect(dkcPutAway, rows, shownDocumentNos) {
+        if (!dkcPutAway) return@LaunchedEffect
+        productPreviews = emptyMap()
+        previewLoading = shownDocumentNos.isNotEmpty()
+        for (batch in shownDocumentNos.chunked(40)) {
+            val page = BcApi.getAllPages(context, putAwayProductPreviewPath(batch), maxPages = 1000)
+            if (page.complete) {
+                val products = putAwayProductPreviews(page.rows)
+                productPreviews = productPreviews + batch.associateWith { products[it].orEmpty() }
+            }
+        }
+        previewLoading = false
+    }
+
+    if (palletOpen) PalletPutAwaySheet(onDismiss = { palletOpen = false; load() })
+
+    PutAwayListColumn(scrollAway = dkcPutAway) { listModifier ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { load() }, enabled = !loading, modifier = Modifier.weight(1f)) { WmsRefreshLabel(loading) }
             FilterChip(selected = mineOnly, onClick = { mineOnly = true; load() }, label = { Text("Bana atanan", fontSize = 12.sp) })
             FilterChip(selected = !mineOnly, onClick = { mineOnly = false; load() }, label = { Text("Tümü", fontSize = 12.sp) })
+        }
+        if (dkcPutAway && palletSupported) {
+            Spacer(Modifier.height(6.dp))
+            FilledTonalButton(onClick = { palletOpen = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("🧱 Paletle Yerleştir", fontWeight = FontWeight.Bold)
+            }
         }
         Spacer(Modifier.height(8.dp))
         com.dynops.bcwms.ui.DocSearchBar(value = search, onValueChange = { search = it }, onSearch = { load() })
@@ -113,13 +150,28 @@ fun PutAwayModule() {
         StatusText(status)
         if (itemDocs != null) { ScanFilterChip("${itemDocs!!.first} → ${itemDocs!!.second.size} belge") { itemDocs = null } }
         Spacer(Modifier.height(8.dp))
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(listModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(shownRows) { d ->
                 OperationDocumentCard(
                     title = d.optString("no"),
                     status = firstValue(d, "status"),
                     metadata = "Lokasyon: ${firstValue(d, "locationCode")}\nAtanan: ${firstValue(d, "assignedUserId")}",
                     onClick = { selected = d.optString("no") },
+                    content = if (!dkcPutAway) null else { {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Ürünler", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        val products = productPreviews[d.optString("no")]
+                        when {
+                            products == null -> Text(
+                                if (previewLoading) "Ürünler yükleniyor..." else "Ürün adları alınamadı. Yenileyin.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            products.isEmpty() -> Text("Ürün satırı yok", style = MaterialTheme.typography.bodySmall)
+                            else -> products.forEach { product ->
+                                Text(product, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    } },
                 )
             }
             if (shownRows.isEmpty() && !loading) item {
@@ -133,6 +185,17 @@ fun PutAwayModule() {
             }
         }
     }
+}
+
+/**
+ * Belge listesinin dış düzeni. DKC düzeninde (scrollAway) üstteki düğmeler, arama ve durum
+ * satırı listeyle birlikte kayar; küçük terminal ekranında listeye dar bir şerit kalmaz.
+ * Diğer müşterilerde önceki sabit başlık + kalan yüksekliği dolduran liste aynen sürer.
+ */
+@Composable
+private fun PutAwayListColumn(scrollAway: Boolean, content: @Composable ColumnScope.(listModifier: Modifier) -> Unit) {
+    if (scrollAway) ScrollAwayColumn(Modifier.fillMaxSize().padding(12.dp), content)
+    else Column(Modifier.fillMaxSize().padding(12.dp)) { content(Modifier.weight(1f)) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -153,6 +216,11 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
     var guidedPair by remember { mutableStateOf<PutAwayPair?>(null) }
     var scanFilter by remember { mutableStateOf("") }
     var showBulkBin by remember { mutableStateOf(false) }
+    // Element 4 (11 Ara 2026, DKC'den): belge içinden okutulan palet tek seferde yerleştirilir.
+    // Yalnız DkcPutAway açıkken ve BC paketi destekliyorsa; aksi halde hiç kullanılmaz.
+    val dkcPutAway = com.dynops.bcwms.hasFeature(com.dynops.bcwms.TenantFeature.DkcPutAway)
+    var palletSupported by remember { mutableStateOf(false) }
+    var palletPlacement by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showBatchPlacement by remember { mutableStateOf(false) }
     var showBins by remember { mutableStateOf(false) }
     // BADE'de palet doğrulaması her zaman zorunludur. Servis yoklaması
@@ -173,6 +241,7 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
             adminTestSession = BcApi.isAdminTestSession(context)
             lpPlacementSupported = BcApi.getLpScanCapabilities(context).putAwayPlacementFromLp
             lpScanRequired = BcApi.lpScanRequired(context)
+            if (dkcPutAway) palletSupported = palletPutAwaySupported(context)
             val h = BcApi.get(context, "putAways('$no')")
             header = if (h.ok) runCatching { JSONObject(h.body) }.getOrNull() else null
             headerLoaded = header != null
@@ -493,7 +562,7 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
     val canMutate = headerLoaded && linesComplete &&
         (adminTestSession || canMutateAssignedDocument(assignedUserId, myUserId))
     DocumentScanHandler(
-        enabled = canMutate && guidedPair == null && !showBulkBin && !showBatchPlacement && !busy,
+        enabled = canMutate && guidedPair == null && !showBulkBin && !showBatchPlacement && palletPlacement == null && !busy,
         lines = lines,
         matchKeys = listOf("lpNo", "itemNo", "itemReference"),
         onSingleMatch = { line, _ -> scanFilter = ""; guidedPair = groupPutAwayPairs(putAwayPairLines(line, lines)).firstOrNull() },
@@ -614,7 +683,7 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
                     Text(
                         when {
                             !bulkPlacementAllowed -> "📦 Satırdan palet okutun"
-                            hasLpMovements -> "📍 Raf + LP Okut"
+                            hasLpMovements -> if (dkcPutAway && palletSupported) "📍 Raf + LP / Palet" else "📍 Raf + LP Okut"
                             else -> "📦 Tümünü Bir Bine"
                         },
                     )
@@ -648,11 +717,21 @@ private fun PutAwayDocument(no: String, onBack: () -> Unit) {
             onConfirm = { bin -> showBulkBin = false; bulkAssignBin(bin) },
         )
     }
+    palletPlacement?.let { (pallet, bin) ->
+        PalletPutAwaySheet(initialPallet = pallet, initialBin = bin, onDismiss = {
+            palletPlacement = null
+            scope.launch {
+                // Palet belgenin son satırlarını kaydettiyse BC belgeyi siler: hata gösterme, listeye dön.
+                if (BcApi.get(context, "putAways('$no')").httpCode == 404) onBack() else reload()
+            }
+        })
+    }
     if (showBatchPlacement) {
         BatchLpPutAwaySheet(
             locationCode = h?.optString("locationCode") ?: "",
             pairs = groupPutAwayPairs(lines),
             onDismiss = { showBatchPlacement = false },
+            onPallet = if (dkcPutAway && palletSupported) { pallet, bin -> showBatchPlacement = false; palletPlacement = pallet to bin } else null,
             onComplete = { assignments ->
                 showBatchPlacement = false
                 registerBatchAssignments(assignments)
@@ -903,6 +982,20 @@ private fun BinPill(label: String, bin: String, accent: Color) {
     }
 }
 
+internal enum class PalletScanDecision { UNREADABLE, NOT_IN_DOCUMENT, FINISH_SCANNED_LPS_FIRST, PLACE_PALLET }
+
+/**
+ * Toplu LP yerleştirmede belgede satırı olmayan bir LP okutulduğunda ne yapılır (DKC'den).
+ * [boxesComplete] null = palet başlığı bulunamadı (kutu sorgusu hiç yapılmadı).
+ * Kutusu olan LP palettir; yarım kalmış tek tek LP okutmaları varken palete geçilmez.
+ */
+internal fun palletScanDecision(headerOk: Boolean, boxesComplete: Boolean?, boxCount: Int, scannedLpCount: Int): PalletScanDecision = when {
+    !headerOk || boxesComplete == false -> PalletScanDecision.UNREADABLE
+    boxesComplete == null || boxCount == 0 -> PalletScanDecision.NOT_IN_DOCUMENT
+    scannedLpCount > 0 -> PalletScanDecision.FINISH_SCANNED_LPS_FIRST
+    else -> PalletScanDecision.PLACE_PALLET
+}
+
 /**
  * Saha yerleştirme akışı: hedef raf bir kez okutulur, sonra o rafa giden LP'ler
  * art arda okutulur. Yeni bir raf barkodu mevcut hedefi değiştirir; LP taraması
@@ -914,6 +1007,8 @@ private fun BatchLpPutAwaySheet(
     locationCode: String,
     pairs: List<PutAwayPair>,
     onDismiss: () -> Unit,
+    /** Okutulan LP, içinde kutu LP'leri olan bir paletse: paletin tamamı tek seferde yerleştirilir. null = kapalı. */
+    onPallet: ((pallet: String, bin: String) -> Unit)? = null,
     onComplete: (Map<String, String>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -952,6 +1047,27 @@ private fun BatchLpPutAwaySheet(
         val resolved = BarcodeIntentResolver.resolve(raw)
         if (resolved.kind != BarcodeKind.Lp) {
             selectBin(raw)
+            return
+        }
+        if (onPallet != null && lpPairs.none { putAwayLpMatches(it, resolved.value) }) {
+            // Belgede satırı olmayan LP: içinde kutu LP'leri olan bir palet olabilir (DKC'den).
+            if (checkingBin) return
+            scope.launch {
+                checkingBin = true
+                status = "${resolved.value} kontrol ediliyor..."
+                // Etikette LP no yerine SSCC okunduysa palet numarasına çevir.
+                val header = BcApi.get(context, palletHeaderLookupPath(resolved.value))
+                val palletNo = if (header.ok) BcApi.parseValueArray(header.body).firstOrNull()?.optString("no").orEmpty() else ""
+                val kids = if (palletNo.isBlank()) null else BcApi.getAllPages(context, palletBoxesPath(palletNo))
+                checkingBin = false
+                scan = ""
+                when (palletScanDecision(header.ok, kids?.complete, kids?.rows?.size ?: 0, assignments.size)) {
+                    PalletScanDecision.UNREADABLE -> status = "HATA: ${resolved.value} okunamadı. Bağlantıyı kontrol edip tekrar okutun."
+                    PalletScanDecision.NOT_IN_DOCUMENT -> status = "HATA: ${resolved.value} bu yerleştirme belgesinde yok."
+                    PalletScanDecision.FINISH_SCANNED_LPS_FIRST -> status = "HATA: $palletNo bir palet. Önce okuttuğunuz ${assignments.size} LP'yi yerleştirin, sonra paleti okutun."
+                    PalletScanDecision.PLACE_PALLET -> onPallet(palletNo, currentBin)
+                }
+            }
             return
         }
         if (currentBin.isBlank()) {
@@ -1090,6 +1206,50 @@ internal fun putAwayScanSteps(lpScanRequired: Boolean, expectedLp: String, expec
     add(PutAwayStep.QTY)
 }
 
+/** Yönlendirilmiş yerleştirmede bir önceki adım; ilk adımdaysa null (DKC'den). */
+internal fun previousPutAwayStep(steps: List<PutAwayStep>, current: PutAwayStep): PutAwayStep? {
+    val currentIndex = steps.indexOf(current)
+    return steps.getOrNull(currentIndex - 1)
+}
+
+internal data class PutAwaySearchSuggestion(val value: String, val label: String)
+
+/**
+ * DKC'den: operatör kodun tamamını yazmak yerine raf kodunun veya ürün açıklamasının
+ * birkaç harfiyle doğru değeri seçebilir. En az iki karakter istenir; öneri yalnız açık
+ * satırın beklenen rafı/ürünü için üretilir (başka bir raf ya da ürün önerilmez).
+ */
+internal fun putAwaySearchSuggestion(
+    step: PutAwayStep,
+    query: String,
+    expectedSource: String,
+    expectedItem: String,
+    description: String,
+): PutAwaySearchSuggestion? {
+    val needle = query.trim()
+    if (needle.length < 2) return null
+    return when (step) {
+        PutAwayStep.SOURCE_BIN -> expectedSource.takeIf {
+            it.isNotBlank() && it.contains(needle, ignoreCase = true)
+        }?.let { PutAwaySearchSuggestion(it, "$it rafını seç") }
+        PutAwayStep.ITEM -> expectedItem.takeIf {
+            it.isNotBlank() && (
+                it.contains(needle, ignoreCase = true) ||
+                    description.contains(needle, ignoreCase = true)
+                )
+        }?.let {
+            PutAwaySearchSuggestion(
+                it,
+                buildString {
+                    append(it)
+                    if (description.isNotBlank()) append(" · $description")
+                },
+            )
+        }
+        else -> null
+    }
+}
+
 /**
  * Yönlendirilmiş yerleştirme: kaynak raf → ürün → hedef raf → miktar.
  *
@@ -1131,6 +1291,11 @@ private fun PutAwayGuidedSheet(
     var hint by remember { mutableStateOf("") }
     var showBinList by remember { mutableStateOf(false) }
     var validatingTargetBin by remember { mutableStateOf(false) }
+    // Element 4 (11 Ara 2026, DKC'den): geri tuşu formu kapatmak yerine bir önceki adıma
+    // döner ve raf/ürün adımında kısa arama önerisi çıkar. BADE'de kapalı: form aynen eskisi gibi.
+    val dkcPutAway = com.dynops.bcwms.hasFeature(com.dynops.bcwms.TenantFeature.DkcPutAway)
+    var targetValidationGeneration by remember { mutableIntStateOf(0) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val outstanding = place.optDouble("qtyOutstanding", Double.NaN)
     val handled = place.optDouble("qtyHandled", 0.0)
@@ -1191,6 +1356,23 @@ private fun PutAwayGuidedSheet(
         step = steps[(steps.indexOf(step) + 1).coerceAtMost(steps.lastIndex)]
     }
 
+    fun goBackOneStep(): Boolean {
+        if (showBinList) {
+            showBinList = false
+            return true
+        }
+        val previous = previousPutAwayStep(steps, step) ?: return false
+        step = previous
+        // Sonraki adımda başlatılmış raf sorgusu, operatör bilerek geri döndükten
+        // sonra onu yeniden ileri taşımamalı.
+        targetValidationGeneration += 1
+        validatingTargetBin = false
+        scan = ""
+        error = ""
+        hint = ""
+        return true
+    }
+
     fun submit(raw: String) {
         val v = raw.trim()
         if (v.isBlank()) return
@@ -1213,11 +1395,15 @@ private fun PutAwayGuidedSheet(
             PutAwayStep.TARGET_BIN -> {
                 if (validatingTargetBin) return
                 val selectedBin = BarcodeIntentResolver.resolve(v).value.trim().ifBlank { v }
+                val validationGeneration = targetValidationGeneration + 1
+                targetValidationGeneration = validationGeneration
                 validatingTargetBin = true
                 error = ""
                 hint = "Raf doğrulanıyor..."
                 scope.launch {
                     val exists = targetBinExists(selectedBin)
+                    // Yalnız geri adım (DkcPutAway) sayacı değiştirir; diğer durumda hep eşittir.
+                    if (targetValidationGeneration != validationGeneration) return@launch
                     when {
                         exists == null -> {
                             hint = ""
@@ -1243,7 +1429,22 @@ private fun PutAwayGuidedSheet(
         }
     }
 
-    com.dynops.bcwms.ui.SheetScaffold(onDismiss = onDismiss, contentPadding = PaddingValues(20.dp)) {
+    // DkcPutAway: donanım/hareketle geri, açık formu kapatıp bütün okutulanları kaybetmez;
+    // önce yalnızca bir önceki doğrulama adımına döner. İlk adımdayken geri formu kapatır.
+    // Girilmiş miktar ve doğrulanmış değerler korunur; operatör yalnız hatalı adımı yeniden okutur.
+    com.dynops.bcwms.ui.SheetScaffold(
+        onDismiss = {
+            if (dkcPutAway && goBackOneStep()) {
+                // ModalBottomSheet geri/dışarı dokunma/kaydırmayı bildirmeden önce kendini gizler.
+                // Formu silmek yerine aynı pencereyi bir önceki adımda yeniden aç.
+                scope.launch { sheetState.show() }
+            } else {
+                onDismiss()
+            }
+        },
+        sheetState = sheetState,
+        contentPadding = PaddingValues(20.dp),
+    ) {
         if (showBinList) {
             TextButton(onClick = { showBinList = false }) { Text("‹ Geri") }
             BinListContent(
@@ -1334,6 +1535,25 @@ private fun PutAwayGuidedSheet(
                     scanOnly = false,
                     onScanned = { submit(it) },
                 )
+                val searchSuggestion = if (!dkcPutAway) null else putAwaySearchSuggestion(
+                    step = step,
+                    query = scan,
+                    expectedSource = expectedSource,
+                    expectedItem = expectedItem,
+                    description = pair.description,
+                )
+                if (searchSuggestion != null) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            scan = searchSuggestion.value
+                            submit(searchSuggestion.value)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("🔎 ${searchSuggestion.label}", maxLines = 2)
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 Button(
                     onClick = { submit(scan) },
@@ -1413,6 +1633,11 @@ private fun PutAwayGuidedSheet(
                         if (error.isBlank()) onConfirm(targetBin, entered ?: 0.0, scannedLp)
                     },
                 ) { Text("✅ Yerleştirmeyi Onayla", fontWeight = FontWeight.Bold) }
+            }
+            if (dkcPutAway && previousPutAwayStep(steps, step) != null) {
+                TextButton(onClick = { goBackOneStep() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("‹ Önceki Adım")
+                }
             }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Vazgeç") }
             Spacer(Modifier.height(24.dp))

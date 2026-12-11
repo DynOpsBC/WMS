@@ -23,10 +23,13 @@ import org.json.JSONObject
  * Üretim çıktısı kutularını palete koyma (DKC 24 Kas 2026). BC tarafı:
  * productionOrderLines.listOutputBoxes / palletizeOutputBoxes.
  *
- * Yalnız TenantFeature.OutputBoxPallet açıkken kullanılır. Element 4'te KAPALI
- * (kutu/palet kararı verilmedi): bu pencereyi açan düğme gösterilmez. Açmadan önce
- * palet etiketi baskısı ve paletin toplu yerleştirmesi (DKC "Palet Yerleştir", bu
- * ağaca taşınmadı) Element 4 kurallarıyla gözden geçirilmelidir.
+ * "Kutuları Palete Koy" (OutputPalletSheet) yalnız TenantFeature.OutputBoxPallet
+ * açıkken kullanılır. Element 4'te KAPALI (kutu/palet kararı verilmedi): bu pencereyi
+ * açan düğme gösterilmez; açmadan önce palet etiketi baskısı Element 4 kurallarıyla
+ * gözden geçirilmelidir.
+ *
+ * "Palet Yerleştir" (PalletPutAwaySheet, dosyanın sonunda) ayrı bir bayrağa bağlıdır:
+ * TenantFeature.DkcPutAway + sunucu desteği (palletPutAwaySupported).
  */
 internal fun outputLinePath(orderNo: String, lineNo: Int, action: String): String =
     "productionOrderLines(status='Released',prodOrderNo='${orderNo.replace("'", "''")}',lineNo=$lineNo)/Microsoft.NAV.$action"
@@ -208,6 +211,143 @@ internal fun OutputPalletSheet(
         Spacer(Modifier.height(8.dp))
         if (!done) Button(onClick = { run() }, enabled = !busy && selected.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
             Text((if (existingMode) "Palete Ekle" else "Palete Koy") + if (selected.isNotEmpty()) " · ${selected.size} kutu" else "")
+        }
+        TextButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (done) "Kapat" else "Vazgeç") }
+    }
+}
+
+/**
+ * "Palet Yerleştir" sunucu desteği (Element 4, 11 Ara 2026).
+ *
+ * licensePlates.moveToBin eski BC paketlerinde de vardır ama içinde kutu LP'leri olan
+ * paletin yalnız başlığını taşır; kutular ve yerleştirmeleri yerinde kalır. Kutuların
+ * yerleştirmelerini kaydeden paket bunu appUserProfiles.resolveCurrent sonucunda
+ * "palletPutAway": true ile bildirir. Alan yoksa (eski paket) ya da sunucuya
+ * ulaşılamazsa false döner: düğme gösterilmez ve palet taşıması hiç gönderilmez.
+ */
+internal fun parsePalletPutAwaySupported(profileJson: String): Boolean =
+    runCatching { JSONObject(profileJson).optBoolean("palletPutAway", false) }.getOrDefault(false)
+
+internal suspend fun palletPutAwaySupported(context: android.content.Context): Boolean {
+    val r = BcApi.boundAction(context, "appUserProfiles", "DEFAULT", "resolveCurrent")
+    return r.ok && parsePalletPutAwaySupported(BcApi.scalarValue(r.body))
+}
+
+/** Palet başlığı: etikette LP no yerine SSCC (18 hane) okunduysa SSCC ile aranır. */
+internal fun palletHeaderLookupPath(code: String): String {
+    val value = code.trim()
+    val field = if (value.length == 18 && value.all(Char::isDigit)) "sscc" else "no"
+    return "licensePlates?\$filter=$field eq '${value.replace("'", "''")}'&\$select=no&\$top=1"
+}
+
+/** Paletin üzerindeki kutu LP'leri (parentLpNo = palet). */
+internal fun palletBoxesPath(palletNo: String): String =
+    "licensePlates?\$filter=parentLpNo eq '${palletNo.trim().replace("'", "''")}'&\$select=no,binCode,status"
+
+/** İlk kutunun yerleştirme satırındaki "Koy" rafı önerilen hedef raftır. */
+internal fun palletSuggestedBinPath(boxLpNo: String): String =
+    "putAwayLines?\$filter=lpNo eq '${boxLpNo.trim().replace("'", "''")}' and actionType eq 'Place'&\$select=binCode&\$top=1"
+
+internal fun palletMoveBody(targetBin: String, userId: String): String =
+    JSONObject().put("targetBinCode", targetBin.trim()).put("userId", userId.trim()).toString()
+
+/**
+ * Paleti yerleştir (DKC'den, 24 Kas 2026): palet LP'si ve hedef raf okutulur; BC
+ * kutuların tüm açık yerleştirmelerini o rafa kaydeder. Önerilen raf ilk kutunun
+ * yerleştirme satırındaki "Koy" rafıdır.
+ *
+ * Çağıran taraf pencereyi yalnız palletPutAwaySupported() true iken açar.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PalletPutAwaySheet(initialPallet: String = "", initialBin: String = "", onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var palletScan by remember { mutableStateOf(initialPallet) }
+    val palletFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val binFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var pallet by remember { mutableStateOf("") }
+    var boxCount by remember { mutableStateOf(0) }
+    var suggestedBin by remember { mutableStateOf("") }
+    var binScan by remember { mutableStateOf(initialBin) }
+    var busy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+
+    fun checkPallet() {
+        val no = scannedCode(palletScan)
+        if (no.isEmpty() || busy) return
+        busy = true
+        scope.launch {
+            try {
+                status = "Palet kontrol ediliyor..."
+                val kids = BcApi.getAllPages(context, palletBoxesPath(no))
+                if (!kids.complete) { status = "HATA: Palet okunamadı. Yeniden deneyin."; return@launch }
+                if (kids.rows.isEmpty()) {
+                    pallet = ""
+                    status = "HATA: $no LP'sinde kutu yok; palet olarak yerleştirilemez." +
+                        if (com.dynops.bcwms.hasFeature(com.dynops.bcwms.TenantFeature.OutputBoxPallet))
+                            " Önce Üretim Çıktısı > Palete Koy ile kutuları bağlayın."
+                        else " Tek LP'yi yerleştirme belgesinin içinden yerleştirin."
+                    return@launch
+                }
+                pallet = no
+                boxCount = kids.rows.size
+                val pl = BcApi.get(context, palletSuggestedBinPath(kids.rows.first().optString("no")))
+                suggestedBin = if (pl.ok) BcApi.parseValueArray(pl.body).firstOrNull()?.optString("binCode").orEmpty() else ""
+                if (binScan.isBlank() && suggestedBin.isNotBlank()) binScan = suggestedBin
+                status = "$no paletinde $boxCount kutu var." + if (suggestedBin.isNotBlank()) " Önerilen raf: $suggestedBin" else ""
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun run() {
+        if (busy || done) return
+        val bin = scannedCode(binScan)
+        if (pallet.isEmpty()) { status = "HATA: Önce palet LP etiketini okutun."; return }
+        if (bin.isEmpty()) { status = "HATA: Hedef rafı okutun."; return }
+        busy = true
+        scope.launch {
+            try {
+                // Kitoko/BADE ailesinde kullanıcı terminal PIN oturumundan gelir; oturum yoksa boş döner.
+                val userId = BcApi.currentUserId(context).trim()
+                if (userId.isBlank()) { status = "HATA: Kullanıcı kimliği doğrulanamadı. Yeniden giriş yapın."; return@launch }
+                status = "$boxCount kutu $bin rafına yerleştiriliyor..."
+                // Stok kaydı: belirsiz yanıttan sonra otomatik yeniden deneme yok.
+                val r = BcApi.boundActionLongRunning(context, "licensePlates", pallet, "moveToBin", palletMoveBody(bin, userId))
+                if (r.ok) { done = true; status = "TAMAM: $pallet paleti ve $boxCount kutu $bin rafına yerleştirildi." }
+                else status = QcErrorParser.friendlyStatus(BcApi.errorMessage(r.body), r.httpCode)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { if (initialPallet.isNotBlank()) checkPallet() }
+
+    SheetScaffold(onDismiss = { if (!busy) onDismiss() }, contentPadding = PaddingValues(20.dp)) {
+        Text("Palet Yerleştir", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Paletin üzerindeki tüm kutuların yerleştirmeleri tek seferde kaydedilir.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        // ScanField: cihazın tetiğiyle okutulan barkod yalnız bu alanlara düşer.
+        com.dynops.bcwms.scanner.ScanField("Palet LP etiketini okutun", palletScan,
+            { palletScan = it.take(80); if (pallet.isNotEmpty() && scannedCode(it) != pallet) pallet = "" },
+            onScanned = { palletScan = it.take(80); pallet = ""; checkPallet() },
+            enabled = !busy && !done, focusRequester = palletFocus, autoFocus = initialPallet.isBlank(),
+            modifier = Modifier.fillMaxWidth())
+        if (pallet.isEmpty()) TextButton(onClick = { checkPallet() }, enabled = !busy && palletScan.isNotBlank()) { Text("Paleti Kontrol Et") }
+        if (pallet.isNotEmpty()) {
+            com.dynops.bcwms.scanner.ScanField("Hedef rafı okutun", binScan, { binScan = it.take(80) },
+                onScanned = { binScan = scannedCode(it) },
+                enabled = !busy && !done, focusRequester = binFocus, autoFocus = true, modifier = Modifier.fillMaxWidth())
+        }
+        StatusText(status)
+        Spacer(Modifier.height(8.dp))
+        if (!done && pallet.isNotEmpty()) Button(onClick = { run() }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Text("Paleti Yerleştir")
         }
         TextButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (done) "Kapat" else "Vazgeç") }
     }
