@@ -465,6 +465,132 @@ codeunit 72051 "DOPSWHS Print Dispatcher"
         exit(Zpl + Canvas.Finish());
     end;
 
+    // Element 4 (11 Ara 2026, DKC'den uyarlandı): terminalde mal kabul kaydından sonra basılan
+    // ürün etiketi. Satırlar terminalden gelir (ürün, lot, tedarikçi lotu, miktar metni, mal
+    // kabul no, tarih, adet). Üretim etiketiyle aynı tuval; başlık MAL KABUL, etiket Türkçedir.
+    // QR = ürün no (lot varsa ürün + lot), Code128 = lot no (lot yoksa ürün no).
+    procedure PrintReceiptItemLabels(RowsJson: Text; PrinterId: Code[50]): Integer
+    var
+        Printer: Record "DOPSWHS Printer";
+        Zpl: Text;
+        SourceDoc: Code[50];
+        Count: Integer;
+    begin
+        if StrLen(PrinterId) <= MaxStrLen(Printer.Code) then
+            if Printer.Get(PrinterId) then
+                if Printer.Format <> Printer.Format::ZPL then
+                    Error('Mal kabul etiketleri için ZPL etiket yazıcısı seçin.');
+        Zpl := BuildReceiptItemLabels(RowsJson, Count, SourceDoc);
+        EnqueueZpl(SourceDoc, Zpl, PrinterId, 1, Enum::"DOPSWHS IWX Report Usage"::Item, 'Receipt item labels');
+        exit(Count);
+    end;
+
+    procedure BuildReceiptItemLabels(RowsJson: Text; var Count: Integer; var SourceDoc: Code[50]): Text
+    var
+        Item: Record Item;
+        Rows: JsonArray;
+        Token: JsonToken;
+        Row: JsonObject;
+        ItemNo: Text;
+        LotNo: Text;
+        SupplierLotNo: Text;
+        QtyText: Text;
+        ReceiptNo: Text;
+        DateText: Text;
+        Copies: Integer;
+        RowNo: Integer;
+        i: Integer;
+        Label: Text;
+        Zpl: Text;
+    begin
+        Count := 0;
+        SourceDoc := 'MAL KABUL';
+        if not Rows.ReadFrom(RowsJson) then
+            Error('Etiket satırları okunamadı.');
+        if Rows.Count() = 0 then
+            Error('Yazdırılacak etiket yok.');
+        foreach Token in Rows do begin
+            RowNo += 1;
+            if not Token.IsObject() then
+                Error('Etiket satırı %1 geçersiz.', RowNo);
+            Row := Token.AsObject();
+            ItemNo := ProductionRowText(Row, 'itemNo', 20, RowNo, true);
+            if not Item.Get(ItemNo) then
+                Error('Etiket satırı %1: %2 ürünü bulunamadı.', RowNo, ItemNo);
+            LotNo := ProductionRowText(Row, 'lotNo', 50, RowNo, false);
+            SupplierLotNo := ProductionRowText(Row, 'supplierLotNo', 50, RowNo, false);
+            QtyText := ProductionRowText(Row, 'quantityText', 30, RowNo, true);
+            ReceiptNo := ProductionRowText(Row, 'receiptNo', 20, RowNo, false);
+            DateText := ProductionRowText(Row, 'dateText', 20, RowNo, false);
+            Copies := ProductionRowInteger(Row, 'copies', RowNo);
+            if (Copies < 1) or (Copies > LabelsPerJob()) then
+                Error('Etiket satırı %1: adet 1 ile %2 arasında olmalı.', RowNo, LabelsPerJob());
+            if Count + Copies > LabelsPerJob() then
+                Error('Tek seferde en fazla %1 etiket gönderilebilir.', LabelsPerJob());
+            if (RowNo = 1) and (ReceiptNo <> '') then
+                SourceDoc := CopyStr(ReceiptNo, 1, MaxStrLen(SourceDoc));
+            Label := BuildReceiptItemZpl(Item, LotNo, SupplierLotNo, QtyText, ReceiptNo, DateText);
+            for i := 1 to Copies do
+                Zpl += Label;
+            Count += Copies;
+        end;
+        exit(Zpl);
+    end;
+
+    local procedure BuildReceiptItemZpl(var Item: Record Item; LotNo: Text; SupplierLotNo: Text; QtyText: Text; ReceiptNo: Text; DateText: Text): Text
+    var
+        Canvas: Codeunit "DOPSWHS Label Canvas";
+        Lines: List of [Text];
+        Line: Text;
+        QrData: Text;
+        BarData: Text;
+        Info: Text;
+        Zpl: Text;
+        X: Integer;
+        ColumnWidth: Integer;
+        Y: Integer;
+        NoFont: Integer;
+        NoWidth: Integer;
+    begin
+        Canvas.Init();
+        // Lotlu etiketin QR'ı lotu da taşır: terminal okutunca ürün ve lot birlikte dolar.
+        QrData := Item."No.";
+        if LotNo <> '' then
+            QrData := 'MADDE KODU=' + Item."No." + '; LOT NO=' + LotNo;
+        Zpl := Canvas.Frame('MAL KABUL', DateText, QrData, '', X, ColumnWidth, Y);
+        NoFont := Canvas.FitFontMeasured(Item."No.", ColumnWidth, Canvas.ItemNoFont(), Canvas.SmallFont());
+        NoWidth := Canvas.FitFontMeasured(Item."No.", ColumnWidth, NoFont, 10);
+        Zpl += Canvas.WriteSized(X, Y, NoFont, NoWidth, ColumnWidth, Item."No.");
+        Y += NoFont + 6;
+        Canvas.WrapText(Item.Description, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont()), 1, Lines);
+        foreach Line in Lines do begin
+            Zpl += Canvas.Write(X, Y, Canvas.NormalFont(), ColumnWidth, Line);
+            Y += Canvas.NormalFont() + 6;
+        end;
+        if LotNo <> '' then begin
+            Zpl += Canvas.Write(X, Y, Canvas.NormalFont(), ColumnWidth, CopyStr('LOT: ' + LotNo, 1, Canvas.MaxChars(ColumnWidth, Canvas.NormalFont())));
+            Y += Canvas.NormalFont() + 6;
+        end;
+        Zpl += Canvas.Write(X, Y, Canvas.QtyFont(), ColumnWidth, CopyStr(QtyText, 1, Canvas.MaxChars(ColumnWidth, Canvas.QtyFont())));
+        Y += Canvas.QtyFont() + 6;
+        if ReceiptNo <> '' then
+            Info := 'BELGE: ' + ReceiptNo;
+        if SupplierLotNo <> '' then begin
+            if Info <> '' then
+                Info += '  ';
+            Info += 'TED. LOT: ' + SupplierLotNo;
+        end;
+        if Info <> '' then begin
+            Zpl += Canvas.Write(X, Y, Canvas.SmallFont(), ColumnWidth, CopyStr(Info, 1, Canvas.MaxChars(ColumnWidth, Canvas.SmallFont())));
+            Y += Canvas.SmallFont() + 6;
+        end;
+        BarData := LotNo;
+        if BarData = '' then
+            BarData := Item."No.";
+        Zpl += Canvas.Code128(X, Y, Canvas.BarHeightToBottom(Y, true), BarData, ColumnWidth, true);
+        exit(Zpl + Canvas.Finish());
+    end;
+
     local procedure ProductionRowText(Row: JsonObject; Name: Text; MaxLength: Integer; RowNo: Integer; Required: Boolean): Text
     var
         Value: JsonToken;

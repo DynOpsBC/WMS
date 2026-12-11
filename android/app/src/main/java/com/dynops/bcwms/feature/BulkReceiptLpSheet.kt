@@ -122,17 +122,21 @@ internal fun manualBulkLpValidation(
     expiryRequired: Boolean,
     expectedQty: Double? = null,
     today: LocalDate = LocalDate.now(),
+    // DKC mal kabulü (Element 4, 11 Ara 2026): üst sınır fazla teslim toleransını içerir;
+    // mesaj "açık miktar" yerine bunu söyler. Varsayılan false: metinler eskisi gibi.
+    toleranceLimit: Boolean = false,
 ): String? {
+    val limitName = if (toleranceLimit) "alınabilecek en çok miktarı (tolerans dahil)" else "açık miktarı"
     if (!maxQty.isFinite() || maxQty <= 0.0) return "Bu satırda kabul edilecek açık miktar yok."
     if (expectedQty != null && (!expectedQty.isFinite() || expectedQty <= 0.0))
         return "Toplam kabul miktarı sıfırdan büyük olmalıdır."
     if (expectedQty != null && expectedQty - maxQty > 0.00001)
-        return "Toplam kabul miktarı açık miktarı aşamaz."
+        return "Toplam kabul miktarı $limitName aşamaz."
     if (rows.isEmpty()) return "En az bir LP ekleyin."
     if (rows.size > 200) return "Tek işlemde en fazla 200 LP oluşturulabilir."
     if (rows.any { !it.quantity.isFinite() || it.quantity <= 0.0 }) return "Her LP için sıfırdan büyük miktar girin."
     val rowTotal = rows.sumOf { it.quantity }
-    if (rowTotal - maxQty > 0.00001) return "LP toplamı açık miktarı aşamaz."
+    if (rowTotal - maxQty > 0.00001) return "LP toplamı $limitName aşamaz."
     if (expectedQty != null && abs(rowTotal - expectedQty) > 0.00001)
         return "LP toplamı kabul miktarına eşit olmalıdır."
     if (expiryRequired && rows.any { it.expiryDate.isBlank() }) return "Bu mal kabul için SKT girin."
@@ -171,6 +175,13 @@ internal fun BulkReceiptLpSheet(
     expiryRequired: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (expectedQty: Double, rows: List<BulkReceiptLpRow>) -> Unit,
+    // DKC'den (23 Kas 2026; Element 4, 11 Ara 2026): LP şablonu (kutu/palet…) seçimi.
+    // Boş liste = seçim gösterilmez, çağıran şablonu kendisi belirler (eski davranış).
+    templates: List<Pair<String, String>> = emptyList(),
+    selectedTemplate: String = "",
+    onTemplate: (String) -> Unit = {},
+    /** [maxExpectedQty] fazla teslim toleransını içeriyor: başlık ve mesajlar "En çok" der. */
+    toleranceLimit: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nextLpId by remember { mutableIntStateOf(2) }
@@ -216,6 +227,7 @@ internal fun BulkReceiptLpSheet(
         rows = rows,
         expiryRequired = expiryRequired,
         expectedQty = expectedQty,
+        toleranceLimit = toleranceLimit,
     )
     val remaining = expectedQty - enteredTotal
     val canSubmit = validationError == null
@@ -226,7 +238,7 @@ internal fun BulkReceiptLpSheet(
                 .verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Text("Palet LP'lerini Oluştur", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-            Text("$itemNo · Açık: ${fmtBulkQty(maxExpectedQty)} $uom", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("$itemNo · ${if (toleranceLimit) "En çok" else "Açık"}: ${fmtBulkQty(maxExpectedQty)} $uom", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -240,6 +252,23 @@ internal fun BulkReceiptLpSheet(
                 )
             }
             Spacer(Modifier.height(10.dp))
+
+            if (templates.isNotEmpty()) {
+                Text("LP türü (şablon)", fontWeight = FontWeight.Bold)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    templates.forEach { (code, description) ->
+                        FilterChip(
+                            selected = code == selectedTemplate,
+                            onClick = { onTemplate(code) },
+                            label = { Text(description.ifBlank { code }) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
 
             Text("Otomatik dağıtım", fontWeight = FontWeight.Bold)
             Row(
@@ -428,7 +457,7 @@ internal fun BulkReceiptLpSheet(
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("İptal") }
                 Button(
                     onClick = { onSubmit(expectedQty, rows) },
-                    enabled = canSubmit,
+                    enabled = canSubmit && (templates.isEmpty() || selectedTemplate.isNotBlank()),
                     modifier = Modifier.weight(1f),
                 ) { Text("${drafts.size} LP Taslağı Hazırla") }
             }

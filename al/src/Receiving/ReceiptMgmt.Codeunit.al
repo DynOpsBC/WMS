@@ -9,11 +9,13 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
         tabledata "Whse. Item Tracking Line" = rimd,
         tabledata "Lot No. Information" = rimd,
         tabledata "Purchase Header" = r,
+        tabledata "Purchase Line" = r,
+        tabledata "Over-Receipt Code" = r,
         tabledata "Posted Whse. Receipt Header" = rm,
         tabledata "Posted Whse. Receipt Line" = rm,
         tabledata "Warehouse Activity Header" = rim,
         tabledata "Warehouse Activity Line" = rim,
-        tabledata "DOPSWHS LP Header" = rm,
+        tabledata "DOPSWHS LP Header" = rim,
         tabledata "DOPSWHS LP Line" = rmd,
         tabledata "DOPSWHS Receipt Mixed Alloc." = rimd;
 
@@ -89,6 +91,7 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
         // LP numaraları taslakta boş palet olarak bekler. Ürün/lot/miktar ancak
         // bu kayıt transaction'ı başarıyla tamamlanacaksa LP içine yazılır;
         // daha sonraki bir Error tüm içerik eklemelerini de geri alır.
+        BindReceiptLpBinsBeforePost(ReceiptNo);
         PrepareReceiptLPs(ReceiptNo);
         EnsureReceiptLinesHaveLp(ReceiptNo, LpNo);
         // Daha eski mobil sürümler tedarikçi lotunu yalnız Lot No.
@@ -458,6 +461,30 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
                     if not ReceiptLPLine.IsEmpty() then
                         EnsureReceiptLPReady(HeaderLpNo, ClosedLpNos);
                 end;
+    end;
+
+    /// <summary>
+    /// Element 4 (11 Ara 2026): satır LP'ye rafsız bağlanabildiği için (bkz.
+    /// BindLpToReceiptBin) rafı hâlâ boş olan LP, kayıttan hemen önce satırının
+    /// rafını alır. Rafı dolu LP'ye dokunulmaz.
+    /// </summary>
+    local procedure BindReceiptLpBinsBeforePost(ReceiptNo: Code[20])
+    var
+        ReceiptLine: Record "Warehouse Receipt Line";
+        LP: Record "DOPSWHS LP Header";
+    begin
+        ReceiptLine.SetRange("No.", ReceiptNo);
+        ReceiptLine.SetFilter("Qty. to Receive", '>0');
+        ReceiptLine.SetFilter("DOPSWHS LP No.", '<>%1', '');
+        ReceiptLine.SetFilter("Bin Code", '<>%1', '');
+        if ReceiptLine.FindSet() then
+            repeat
+                if LP.Get(ReceiptLine."DOPSWHS LP No.") then
+                    if LP."Bin Code" = '' then begin
+                        LP.Validate("Bin Code", ReceiptLine."Bin Code");
+                        LP.Modify(true);
+                    end;
+            until ReceiptLine.Next() = 0;
     end;
 
     local procedure EnsureReceiptLPReady(LpNo: Code[20]; var ClosedLpNos: List of [Code[20]])
@@ -1349,6 +1376,94 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
         exit(LP."No.");
     end;
 
+    /// <summary>
+    /// Element 4 (11 Ara 2026, kullanıcı kararı): operatör hazır etiketteki LP numarasını
+    /// okutur ya da yazar. Bu numarada LP yoksa o numarayla açılır; varsa boş ve açık
+    /// olmalıdır. Numara boşsa StartLP ile aynıdır (numara seriden gelir). Raf istenmez:
+    /// LP, belgenin tek rafı varsa onu alır, yoksa rafsız açılır.
+    /// </summary>
+    procedure StartLPWithNo(var WhseReceiptHeader: Record "Warehouse Receipt Header"; RequestedLpNo: Code[20]; TemplateCode: Code[20]): Code[20]
+    var
+        LP: Record "DOPSWHS LP Header";
+        ActiveLP: Record "DOPSWHS LP Header";
+        LPMgt: Codeunit "DOPSWHS LP Management";
+        LpNo: Code[20];
+        EffectiveTemplateCode: Code[20];
+        ReceiptBinCode: Code[20];
+    begin
+        LpNo := CopyStr(DelChr(RequestedLpNo, '=', ' '), 1, MaxStrLen(LpNo));
+        if LpNo = '' then
+            exit(StartLP(WhseReceiptHeader, TemplateCode));
+        Log('Receipt.StartLPWithNo', StrSubstNo(AssignLogTxt, WhseReceiptHeader."No.", LpNo), WhseReceiptHeader."Assigned User ID");
+        if DelChr(LpNo, '=', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./') <> '' then
+            Error('LP numarası yalnız harf (A-Z), rakam ve - _ . / içerebilir: %1', LpNo);
+
+        // Başlıkta ürün eklenebilir başka bir LP açıksa önce o kapatılır; aynı
+        // numara tekrar gelirse (çift dokunma, ağ tekrarı) aynı LP döner.
+        if (WhseReceiptHeader."DOPSWHS LP No." <> '') and ActiveLP.Get(WhseReceiptHeader."DOPSWHS LP No.") then
+            if (ActiveLP.Status = ActiveLP.Status::Open) and not ActiveLP."Receipt Tracking Staged" then begin
+                if ActiveLP."No." = LpNo then
+                    exit(ActiveLP."No.");
+                Error('Bu belgede %1 LP''si açık. Yeni LP başlatmadan önce onu kapatın.', ActiveLP."No.");
+            end;
+
+        ReceiptBinCode := GetSingleReceiptBin(WhseReceiptHeader."No.");
+        LP.LockTable();
+        if not LP.Get(LpNo) then
+            // SSCC etiketi okutulduysa (18 hane) LP, SSCC'sinden bulunur.
+            if StrLen(LpNo) = 18 then begin
+                LP.SetRange(SSCC, LpNo);
+                if LP.FindFirst() then
+                    LpNo := LP."No.";
+                LP.SetRange(SSCC);
+            end;
+        if LP.Get(LpNo) then begin
+            EnsureExistingLpUsableForReceipt(LP, WhseReceiptHeader);
+            // Boş LP'nin eski rafı mal kabulü engellemez: LP bu belgenin rafına geçer.
+            // Bu belgenin satır bağlanmış taslağıysa rafına dokunulmaz.
+            if (LP."Pending Receipt No." = '') and (LP."Bin Code" <> ReceiptBinCode) then begin
+                LP.Validate("Bin Code", ReceiptBinCode);
+                LP.Modify(true);
+            end;
+        end else begin
+            EffectiveTemplateCode := TemplateCode;
+            if EffectiveTemplateCode = '' then
+                EffectiveTemplateCode := 'PALLET-EUR';
+            LPMgt.BuildWithNo(LpNo, EffectiveTemplateCode, WhseReceiptHeader."Location Code", ReceiptBinCode, LP);
+        end;
+        WhseReceiptHeader."DOPSWHS LP No." := LP."No.";
+        WhseReceiptHeader.Modify(true);
+        exit(LP."No.");
+    end;
+
+    /// <summary>
+    /// Okutulan mevcut LP bu mal kabulde kullanılabilir mi: aynı lokasyon, açık, boş,
+    /// başka bir belgeyi ya da palet dağıtımını beklemiyor. İçerikli ya da kapalı LP'ye
+    /// mal kabul satırı bağlanmaz (stok iki kez sayılırdı).
+    /// </summary>
+    local procedure EnsureExistingLpUsableForReceipt(LP: Record "DOPSWHS LP Header"; WhseReceiptHeader: Record "Warehouse Receipt Header")
+    var
+        LPLine: Record "DOPSWHS LP Line";
+    begin
+        if LP."Location Code" <> WhseReceiptHeader."Location Code" then
+            Error(
+                '%1 LP''si %2 lokasyonundadır; %3 lokasyonundaki mal kabulde kullanılamaz.',
+                LP."No.", LP."Location Code", WhseReceiptHeader."Location Code");
+        if LP.Status <> LP.Status::Open then
+            Error(
+                '%1 LP''si açık değil (durum: %2). Mal kabulde boş ve açık bir LP okutun ya da yeni bir numara yazın.',
+                LP."No.", Format(LP.Status));
+        if LP."Receipt Tracking Staged" or MixedAllocationExists(LP."No.") then
+            Error('%1 LP''si bir palet dağıtımına ait. Bu LP''ye ürün eklenemez; başka LP okutun.', LP."No.");
+        if (LP."Pending Receipt No." <> '') and (LP."Pending Receipt No." <> WhseReceiptHeader."No.") then
+            Error('%1 LP''si %2 mal kabulünü bekliyor. Bu belge için başka LP okutun.', LP."No.", LP."Pending Receipt No.");
+        if LP."Assigned Document No." <> '' then
+            Error('%1 LP''si %2 belgesine atanmış. Mal kabulde boş bir LP okutun.', LP."No.", LP."Assigned Document No.");
+        LPLine.SetRange("LP No.", LP."No.");
+        if not LPLine.IsEmpty() then
+            Error('%1 LP''sinde ürün var. Mal kabulde boş LP kullanılır; başka LP okutun ya da yeni bir numara yazın.', LP."No.");
+    end;
+
     procedure StopLP(var WhseReceiptHeader: Record "Warehouse Receipt Header"; LpNo: Code[20]; PrintLabel: Boolean)
     begin
         StopLP(WhseReceiptHeader, LpNo, PrintLabel, '');
@@ -1462,6 +1577,19 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
             Error('Tek işlemde en fazla 200 LP oluşturulabilir.');
 
         OutstandingQty := WhseReceiptLine.Quantity - WhseReceiptLine."Qty. Received";
+        // Element 4 (11 Ara 2026, DKC'den): maddede fazla teslim alma toleransı
+        // (Over-Receipt Code) varsa kalanın üstü kabul edilir. Sınırı BC'nin kendi
+        // doğrulaması koyar: "Qty. to Receive" doğrulanınca satır miktarı toleransa
+        // kadar büyür, aşınca BC hata verir. Kalan aşılmıyorsa bu blok çalışmaz.
+        if ExpectedQty > (OutstandingQty + 0.00001) then
+            if ReceiptOverReceiptCode(WhseReceiptLine) <> '' then begin
+                DeleteSourceReservationTracking(WhseReceiptLine);
+                DeleteWarehouseItemTracking(WhseReceiptLine);
+                WhseReceiptLine.Validate("Qty. to Receive", ExpectedQty);
+                WhseReceiptLine.Modify(true);
+                WhseReceiptLine.Get(WhseReceiptHeader."No.", LineNo);
+                OutstandingQty := WhseReceiptLine.Quantity - WhseReceiptLine."Qty. Received";
+            end;
         if ExpectedQty > (OutstandingQty + 0.00001) then
             Error(
                 'Toplam kabul miktarı satırın kalan miktarını aşamaz. Kalan: %1, girilen: %2.',
@@ -2356,21 +2484,19 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
     end;
 
     local procedure BindLpToReceiptBin(var LP: Record "DOPSWHS LP Header"; WhseReceiptLine: Record "Warehouse Receipt Line")
-    var
-        Location: Record Location;
     begin
         if LP."Location Code" <> WhseReceiptLine."Location Code" then
             Error(
                 '%1 LP''si %2 lokasyonundadır; %3 lokasyonundaki mal kabul satırına eklenemez.',
                 LP."No.", LP."Location Code", WhseReceiptLine."Location Code");
 
-        if WhseReceiptLine."Bin Code" = '' then begin
-            if Location.Get(WhseReceiptLine."Location Code") and Location."Bin Mandatory" then
-                Error(
-                    '%1 LP''sini mal kabulde kullanmak için önce depo gözünü okutun veya satırdaki Depo Gözü alanını doldurun.',
-                    LP."No.");
+        // Element 4 (11 Ara 2026, kullanıcı kararı): satırı LP'ye koymak için önce raf
+        // istenmez. Terminalin mal kabul ekranında raf okutma adımı yoktur; eski hata
+        // ("önce depo gözünü okutun") operatörü çıkmaza sokuyordu. Satırın rafı boşsa LP
+        // rafsız bağlanır; raf zorunlu lokasyonda rafı kayıt anında BC'nin kendi kuralı
+        // arar, LP de rafını o zaman satırdan alır (BindReceiptLpBinsBeforePost).
+        if WhseReceiptLine."Bin Code" = '' then
             exit;
-        end;
 
         if LP."Bin Code" = '' then begin
             LP.Validate("Bin Code", WhseReceiptLine."Bin Code");
@@ -3291,4 +3417,59 @@ codeunit 72043 "DOPSWHS Receipt Mgmt"
         AndTxt: Label 've';
         VehicleInfoMissingErr: Label 'Araç bilgileri eksik (%1). Terminalde "Araç / Sürücü" kartından girip tekrar kaydedin.', Comment = '%1 = eksik alanlar';
         VehicleInfoUnsupportedErr: Label 'Bu şirkette mal kabul başlığında araç alanları tanımlı değil.';
+
+    /// <summary>
+    /// Satırdan bu kabulde alınabilecek en çok miktar: Over-Receipt Code varsa
+    /// asıl sipariş miktarı × (1 + tolerans %) − alınan; yoksa kalan miktar.
+    /// Tolerans okunamazsa (izin, eksik satıcı kaydı) kalan miktar döner: bu alan
+    /// receiptLines listesinde hesaplanır ve liste hiçbir koşulda düşmemelidir.
+    /// </summary>
+    procedure MaxQtyToReceive(WhseReceiptLine: Record "Warehouse Receipt Line"): Decimal
+    var
+        MaxQty: Decimal;
+    begin
+        MaxQty := WhseReceiptLine.Quantity - WhseReceiptLine."Qty. Received";
+        if not TryApplyOverReceiptTolerance(WhseReceiptLine, MaxQty) then
+            MaxQty := WhseReceiptLine.Quantity - WhseReceiptLine."Qty. Received";
+        if MaxQty < 0 then
+            exit(0);
+        exit(MaxQty);
+    end;
+
+    [TryFunction]
+    local procedure TryApplyOverReceiptTolerance(WhseReceiptLine: Record "Warehouse Receipt Line"; var MaxQty: Decimal)
+    var
+        OverReceiptCode: Record "Over-Receipt Code";
+        EffectiveCode: Code[20];
+        OriginalQty: Decimal;
+    begin
+        // Satırdaki kod ilk fazla teslimde dolar; o zamana kadar BC'nin kullanacağı
+        // varsayılan kod (madde/satıcı) esas alınır.
+        EffectiveCode := ReceiptOverReceiptCode(WhseReceiptLine);
+        if EffectiveCode = '' then
+            exit;
+        if not OverReceiptCode.Get(EffectiveCode) then
+            exit;
+        OriginalQty := WhseReceiptLine.Quantity - WhseReceiptLine."Over-Receipt Quantity";
+        MaxQty := OriginalQty * (1 + OverReceiptCode."Over-Receipt Tolerance %" / 100) - WhseReceiptLine."Qty. Received";
+    end;
+
+    /// <summary>Satırın fazla teslim kodu; boşsa BC'nin ilk fazla teslimde atayacağı varsayılan kod.</summary>
+    procedure ReceiptOverReceiptCode(WhseReceiptLine: Record "Warehouse Receipt Line"): Code[20]
+    var
+        PurchaseLine: Record "Purchase Line";
+        OverReceiptMgt: Codeunit "Over-Receipt Mgt.";
+    begin
+        if WhseReceiptLine."Over-Receipt Code" <> '' then
+            exit(WhseReceiptLine."Over-Receipt Code");
+        if not OverReceiptMgt.IsOverReceiptAllowed() then
+            exit('');
+        if WhseReceiptLine."Source Type" <> Database::"Purchase Line" then
+            exit('');
+        if not PurchaseLine.Get(WhseReceiptLine."Source Subtype", WhseReceiptLine."Source No.", WhseReceiptLine."Source Line No.") then
+            exit('');
+        if PurchaseLine.Type <> PurchaseLine.Type::Item then
+            exit('');
+        exit(OverReceiptMgt.GetDefaultOverReceiptCode(PurchaseLine));
+    end;
 }

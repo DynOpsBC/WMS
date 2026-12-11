@@ -6,8 +6,8 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 // DKC'nin ürün etiketi satırı ve BC'ye giden rowsJson biçimi (DKC ReceiptLabelSheet.kt'nin
-// ekransız yardımcıları). Element 4'te yalnız Üretim Çıktısı etiketi kullanır; mal kabul
-// ürün etiketi ekranı taşınmadı. O ekran taşınırsa bu dosya onunla birleştirilir.
+// ekransız yardımcıları). Üretim Çıktısı etiketi ve (11 Ara 2026'dan beri) mal kabul ürün
+// etiketi ekranı (ReceiptLabelSheet.kt) kullanır.
 
 /** Etiket satırı: [copies] adet, her etikette [quantity] [unit]. */
 internal data class ReceiptLabelRow(
@@ -93,3 +93,57 @@ internal fun receiptLabelRowsJson(batch: List<ReceiptLabelRow>, receiptNo: Strin
             })
         }
     }.toString()
+
+/** Kaydedilecek mal kabul satırları (receiptLines / purchaseSourceLines), satır başına bir etiket satırı, varsayılan 1 adet. */
+internal fun receiptLabelRows(postLines: List<JSONObject>): List<ReceiptLabelRow> = postLines
+    .filter { it.optString("itemNo").isNotBlank() && it.optDouble("qtyToReceive", 0.0) > 0.0 }
+    .map {
+        ReceiptLabelRow(
+            itemNo = it.optString("itemNo").trim(),
+            description = it.optString("description").trim(),
+            lotNo = it.optString("lotNo").trim(),
+            supplierLotNo = it.optString("supplierLotNo").trim(),
+            quantity = it.optDouble("qtyToReceive", 0.0),
+            unit = it.optString("unitOfMeasureCode").trim(),
+            baseQuantity = receiptBaseQuantity(it, it.optDouble("qtyToReceive", 0.0)) ?: 0.0,
+            baseUnit = if (receiptBaseQuantity(it, 1.0) != null) it.optString("baseUnitOfMeasure").trim() else "",
+        )
+    }
+
+/**
+ * DKC (20 Kas 2026): satır birimi ana birimden farklıysa (KG ile alınan, ana
+ * birimi ADET olan ürün) miktarın ana birim karşılığı; aynıysa ya da çevrim
+ * bilinmiyorsa (eski BC paketi alanı göndermez) null.
+ */
+internal fun receiptBaseQuantity(line: JSONObject, quantity: Double): Double? {
+    val unit = line.optString("unitOfMeasureCode").trim()
+    val base = line.optString("baseUnitOfMeasure").trim()
+    val factor = line.optDouble("qtyPerUnitOfMeasure", 0.0)
+    if (base.isEmpty() || base == "null" || unit.equals(base, ignoreCase = true)) return null
+    if (!factor.isFinite() || factor <= 0.0 || factor == 1.0 && unit.isEmpty()) return null
+    return quantity * factor
+}
+
+/** Grid hücresi: "70.500 ADET"; çevrim yoksa boş. */
+internal fun receiptBaseQtyText(line: JSONObject, quantity: Double): String =
+    receiptBaseQuantity(line, quantity)?.let { receiptLabelQtyText(displayBaseQty(it), line.optString("baseUnitOfMeasure")) }.orEmpty()
+
+/**
+ * DKC (20 Kas 2026): satırdan alınabilecek en çok miktar. BC fazla teslim alma
+ * toleransını (Over-Receipt Code) hesaba katıp maxQtyToReceive gönderir; eski BC'de
+ * alan yoksa kalan miktar (sipariş − alınan).
+ */
+internal fun receiptMaxQty(line: JSONObject): Double =
+    if (line.has("maxQtyToReceive")) line.optDouble("maxQtyToReceive", 0.0).coerceAtLeast(0.0)
+    else (line.optDouble("quantity", 0.0) - line.optDouble("qtyReceived", 0.0)).coerceAtLeast(0.0)
+
+/**
+ * BC paketinde items.printReceiptLabels yok (Element 4'te 1.14.4.15 ve öncesi). Aksiyon
+ * bir ürüne bağlı çağrıldığı için düz 404 "ürün yok" da olabilir; gövdede aksiyon adı ya
+ * da OData'nın "kaynak/aksiyon bulunamadı" ifadesi aranır.
+ */
+internal fun receiptLabelMissingBackend(httpCode: Int, body: String): Boolean =
+    (httpCode == 404 || httpCode == 400) && listOf(
+        "printReceiptLabels", "BadRequest_MethodNotAllowed", "No HTTP resource",
+        "Resource not found for the segment", "BadRequest_ResourceNotFound",
+    ).any { body.contains(it, ignoreCase = true) }

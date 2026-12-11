@@ -54,18 +54,36 @@ fun itemCellText(row: JSONObject): String {
 /** Ekran-bazlı kolon tanımları (mevcut olabilecek tüm kolonlar). */
 object GridColumns {
 
-    val receipt = listOf(
+    val receipt = receiptColumns(com.dynops.bcwms.hasFeature(com.dynops.bcwms.TenantFeature.DkcReceiving))
+
+    /**
+     * Ambar Mal Kabul satır kolonları. [baseQty] (DKC mal kabulü; Element 4, 11 Ara 2026): KG ile
+     * alınan, ana birimi ADET olan üründe adet karşılığı Kalan/Birim hücrelerinin ikinci satırında
+     * ve isteğe bağlı "Adet Karş." kolonunda gösterilir. false iken liste eskisiyle birebir aynıdır.
+     */
+    internal fun receiptColumns(baseQty: Boolean): List<GridColumn> = listOfNotNull(
         // Element4 (25 Kas 2026): yalnız kod okunmuyor; ürün adı, ikinci açıklama ve
         // varyant tek hücrede iki satır. Kod da hücrenin ikinci satırında durur.
         GridColumn("item", "Ürün", true, 210, maxLines = 3) { itemCellText(it) },
-        GridColumn("openQty", "Kalan", true, 72) {
+        GridColumn("openQty", "Kalan", true, 72, maxLines = if (baseQty) 2 else 1) {
             val q = it.optDouble("quantity"); val r = it.optDouble("qtyReceived")
-            fmtCol(if (q > 0) (q - r) else it.optDouble("qtyToReceive"))
+            val open = if (q > 0) (q - r) else it.optDouble("qtyToReceive")
+            val base = if (baseQty) com.dynops.bcwms.feature.receiptBaseQuantity(it, open) else null
+            if (base == null) fmtCol(open)
+            else fmtCol(open) + "\n" + com.dynops.bcwms.feature.receiptLabelQtyText(com.dynops.bcwms.feature.displayBaseQty(base), "")
         },
-        GridColumn("uom", "Birim", true, 58) { nz(it, "unitOfMeasureCode") },
+        GridColumn("uom", "Birim", true, 58, maxLines = if (baseQty) 2 else 1) {
+            val base = if (baseQty) com.dynops.bcwms.feature.receiptBaseQuantity(it, 1.0) else null
+            if (base == null) nz(it, "unitOfMeasureCode") else nz(it, "unitOfMeasureCode") + "\n" + nz(it, "baseUnitOfMeasure")
+        },
         GridColumn("bin", "Raf", false, 92) { nz(it, "binCode") },
         GridColumn("itemNo", "Ürün No.", false, 104) { nz(it, "itemNo") },
         GridColumn("description", "Açıklama", false, 170) { nz(it, "description") },
+        if (baseQty) GridColumn("baseQty", "Adet Karş.", false, 104) {
+            val q = it.optDouble("quantity"); val r = it.optDouble("qtyReceived")
+            val open = if (q > 0) (q - r) else it.optDouble("qtyToReceive")
+            com.dynops.bcwms.feature.receiptBaseQtyText(it, open)
+        } else null,
         GridColumn("gtin", "Barkod", false, 116) { nz(it, "gtin").ifBlank { nz(it, "itemReference") } },
         // BC'de zaten atanmış (veya mobilden girilmiş) lot/seri burada görünür —
         // Item Tracking Lines ile çift yönlü senkron.

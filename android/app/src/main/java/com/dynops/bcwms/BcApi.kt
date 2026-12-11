@@ -954,11 +954,14 @@ object BcApi {
     }
 
     private val longRunningClient: OkHttpClient by lazy {
+        // DKC (23 Kas 2026) / Element 4 (11 Ara 2026): çok LP'li mal kabul kaydı 2 dakikayı
+        // aşabiliyor. Süre yalnız DKC mal kabulü açık müşterilerde uzar; diğerlerinde aynı.
+        val longReceipt = com.dynops.bcwms.hasFeature(com.dynops.bcwms.TenantFeature.DkcReceiving)
         mutationClient.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(if (longReceipt) 240L else 90L, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(120, TimeUnit.SECONDS)
+            .callTimeout(if (longReceipt) 300L else 120L, TimeUnit.SECONDS)
             .build()
     }
 

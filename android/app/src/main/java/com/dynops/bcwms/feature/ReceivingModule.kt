@@ -17,7 +17,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dynops.bcwms.BcApi
+import com.dynops.bcwms.TenantFeature
+import com.dynops.bcwms.hasFeature
 import com.dynops.bcwms.scanner.BarcodeIntentResolver
+import com.dynops.bcwms.scanner.BarcodeKind
 import com.dynops.bcwms.scanner.ScanField
 import com.dynops.bcwms.ui.*
 import kotlinx.coroutines.async
@@ -83,6 +86,176 @@ internal fun restoredBulkReceiptLineNos(lines: List<JSONObject>): Set<Int> = lin
 internal fun bulkReceiptKeepsSingleLedgerEntrySupported(lines: List<JSONObject>): Boolean =
     lines.isNotEmpty() && lines.all { it.has("bulkLpCount") }
 
+// ============================================================
+// DKC mal kabulü (Element 4, 11 Ara 2026): hasFeature(TenantFeature.DkcReceiving)
+// ============================================================
+
+/**
+ * Belge değiştirilebilir mi. DKC mal kabulünde sahiplik kilidi yoktur: belge yüklendiyse
+ * herkes çalışır. Diğerlerinde (BADE) yalnız belgeye atanmış kullanıcı.
+ */
+internal fun canMutateReceipt(
+    dkcReceiving: Boolean,
+    headerLoaded: Boolean,
+    linesComplete: Boolean,
+    assignedUserId: String,
+    localUserId: String,
+): Boolean = headerLoaded && linesComplete &&
+    (dkcReceiving || canMutateAssignedDocument(assignedUserId, localUserId))
+
+/** Belge listesindeki kartlar için: belge no → ürünler ("KLC-8 · Kilit cıvatası"), ürün başına bir satır. */
+internal fun receiptProductPreviews(lines: List<JSONObject>): Map<String, List<String>> = lines
+    .asSequence()
+    .filter { it.optString("no").isNotBlank() && it.optString("itemNo").isNotBlank() }
+    .groupBy { it.optString("no") }
+    .mapValues { (_, receiptLines) ->
+        receiptLines.distinctBy { it.optString("itemNo") }.map { line ->
+            val description = line.optString("description").trim()
+            if (description.isBlank()) line.optString("itemNo")
+            else "${line.optString("itemNo")} · $description"
+        }
+    }
+
+/** Bu kayıtta LP var mı: ürün etiketlerinden sonra LP etiketleri ekranı açılsın mı. */
+internal fun receiptPostInvolvesLp(postLines: List<JSONObject>, headerLpNo: String?, activeLp: String?): Boolean =
+    !activeLp.isNullOrBlank() ||
+        headerLpNo.orEmpty().trim().let { it.isNotEmpty() && it != "null" } ||
+        postLines.any {
+            it.optString("licensePlateNo").isNotBlank() || it.optInt("bulkLpCount", 0) > 0 || receiptLpPlan(it).isNotEmpty()
+        }
+
+/**
+ * Kayıt isteğinin yanıtı kayboldu (zaman aşımı): BC'de kayıt olmuş mu. Kayıttan önceki ve
+ * sonraki satırlar karşılaştırılır; herhangi bir satırın alınan miktarı arttıysa kayıt olmuştur.
+ * (Tamamen kaydedilen belge silinir; o durum çağıranda 404 ile anlaşılır.)
+ */
+internal fun receiptQtyReceivedIncreased(before: List<JSONObject>, after: List<JSONObject>): Boolean {
+    val beforeByLine = before.associateBy { it.optInt("lineNo") }
+    return after.any { line ->
+        val previous = beforeByLine[line.optInt("lineNo")] ?: return@any false
+        line.optDouble("qtyReceived", 0.0) > previous.optDouble("qtyReceived", 0.0) + 0.00001
+    }
+}
+
+/**
+ * Kayıt isteğinin yanıtı gelmedi ve BC'de kayıt da (henüz) görünmüyor: BC hâlâ çalışıyor
+ * olabilir. Operatör alınan miktarları görmeden tekrar kaydetmemeli.
+ */
+internal fun receiptPostUnverifiedStatus(): String =
+    "UYARI: Business Central yanıt vermedi; mal kabulün kaydedildiği doğrulanamadı. " +
+        "Birkaç dakika sonra belgeyi yenileyip alınan miktarları kontrol edin; kontrol etmeden tekrar kaydetmeyin."
+
+/** Okutulan/yazılan LP numarası: boşluksuz, büyük harf; "00" + SSCC (20 hane) → SSCC. */
+internal fun normalizedReceiptLpNo(raw: String): String {
+    val value = raw.trim().uppercase(java.util.Locale.ROOT).filterNot { it.isWhitespace() }
+    return if (value.length == 20 && value.startsWith("00") && value.all { it.isDigit() }) value.drop(2) else value
+}
+
+/** BC LP numarası Code[20]; filtre karakterleri (' * ? | & ..) kabul edilmez. Geçerliyse null. */
+internal fun receiptLpNoError(lpNo: String): String? = when {
+    lpNo.isEmpty() -> null
+    lpNo.length > 20 -> "LP numarası en fazla 20 karakter olabilir."
+    !lpNo.all { it in 'A'..'Z' || it in '0'..'9' || it in "-_./" } -> "LP numarası yalnız harf (A-Z), rakam ve - _ . / içerebilir."
+    else -> null
+}
+
+internal fun receiptStartLpWithNoBody(lpNo: String, templateCode: String): String =
+    JSONObject().apply { put("lpNo", lpNo); put("lpTemplateCode", templateCode) }.toString()
+
+/** BC paketinde receipts.startLPWithNo yok (Element 4'te 1.14.4.15 ve öncesi). */
+internal fun receiptStartLpWithNoMissing(httpCode: Int, body: String): Boolean =
+    (httpCode == 404 || httpCode == 400 || httpCode == 405 || httpCode == 501) && listOf(
+        "startLPWithNo", "BadRequest_MethodNotAllowed", "No HTTP resource",
+        "Resource not found for the segment", "BadRequest_ResourceNotFound",
+    ).any { body.contains(it, ignoreCase = true) }
+
+/**
+ * DKC mal kabul listesi kartı: belgenin ürünleri kartta görünür (operatör belgeyi açmadan tanır).
+ * Element 4 kartındaki tedarikçi/sipariş satırı ve ilerleme çubuğu korunur; atanan kullanıcı yoktur.
+ */
+@Composable
+private fun DkcReceiptCard(receipt: JSONObject, products: List<String>, previewLoaded: Boolean, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(receipt.optString("no"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                receiptVendorLine(receipt.optString("vendorSourceName"), receipt.optString("sourceNo")) +
+                    "\nLokasyon: ${firstValue(receipt, "locationCode")}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("Ürünler", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            when {
+                products.isNotEmpty() -> {
+                    products.take(3).forEach { Text(it, fontSize = 12.sp, maxLines = 1) }
+                    if (products.size > 3) Text("+${products.size - 3} ürün daha", fontSize = 12.sp)
+                }
+                !previewLoaded -> Text("Yükleniyor...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Text("Ürün önizlemesi yok", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val percent = receipt.optInt("percentComplete")
+            if (percent > 0) {
+                Spacer(Modifier.height(9.dp))
+                LinearProgressIndicator(
+                    progress = { percent.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * "Palet Başlat" (DKC mal kabulü): hazır LP etiketi okutulur ya da numarası yazılır; bu numarada
+ * LP yoksa BC o numarayla açar. Boş bırakılırsa numarayı BC verir (eski davranış). Raf sorulmaz.
+ */
+@Composable
+private fun ReceiptLpStartDialog(initialLpNo: String, onDismiss: () -> Unit, onStart: (lpNo: String) -> Unit) {
+    var input by remember { mutableStateOf(initialLpNo) }
+    val lpNo = normalizedReceiptLpNo(input)
+    val error = receiptLpNoError(lpNo)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Palet Başlat", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(
+                    "Hazır LP etiketiniz varsa okutun ya da numarasını yazın. Bu numarada LP yoksa oluşturulur. " +
+                        "Boş bırakırsanız sistem yeni numara verir.",
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                ScanField(
+                    "LP No. (isteğe bağlı)", input, { input = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    autoFocus = true,
+                    onScanned = { raw -> input = normalizedReceiptLpNo(BarcodeIntentResolver.resolve(raw).value.ifBlank { raw }) },
+                    okButton = false,
+                    onClear = { input = "" },
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onStart(lpNo) }, enabled = error == null) {
+                Text(if (lpNo.isEmpty()) "Yeni Numarayla Başlat" else "$lpNo ile Başlat", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("Vazgeç") } },
+    )
+}
+
 /**
  * Mal Kabul (Receiving).
  *
@@ -128,13 +301,20 @@ private fun WhseReceiptTab() {
     var status by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
-    var showAll by remember { mutableStateOf(receiptListShowsAllByDefault(com.dynops.bcwms.BuildConfig.FLAVOR)) }
+    // DKC mal kabulü: liste hep tüm açık belgeler ("Bana atanan / Tümü" yok), kartta ürünler.
+    val dkc = remember { hasFeature(TenantFeature.DkcReceiving) }
+    var productPreviews by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var previewLoaded by remember { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(dkc || receiptListShowsAllByDefault(com.dynops.bcwms.BuildConfig.FLAVOR)) }
 
     fun load() {
         scope.launch {
             loading = true; status = "Yükleniyor..."
-            val myUser = if (showAll) "" else BcApi.currentUserId(context)
-            if (!canLoadAssignedOnlyList(showAll, myUser)) {
+            productPreviews = emptyMap()
+            previewLoaded = false
+            val allReceipts = dkc || showAll
+            val myUser = if (allReceipts) "" else BcApi.currentUserId(context)
+            if (!canLoadAssignedOnlyList(allReceipts, myUser)) {
                 rows = emptyList(); loading = false
                 status = "HATA: Depo kullanıcısı doğrulanamadı. Yeniden giriş yapın."
                 return@launch
@@ -143,7 +323,7 @@ private fun WhseReceiptTab() {
             // "1002" yazınca 1002'yi içeren belgeler de listede kalır. Belgeler
             // aramasız çekilir, eşleşme istemcide birleştirilir.
             val filter = com.dynops.bcwms.ui.buildODataFilter(
-                com.dynops.bcwms.ui.assignedToMeClause(myUser, enabled = !showAll),
+                com.dynops.bcwms.ui.assignedToMeClause(myUser, enabled = !allReceipts),
             )
             val page = BcApi.getAllPagesWithStandardFallback(context, "receipts?\$top=100&\$orderby=no desc&\$select=no,locationCode,assignedUserId,assignedUserName,sourceNo,vendorSourceName,dueDate,percentComplete$filter")
             val all = if (page.complete) page.rows else emptyList()
@@ -162,10 +342,25 @@ private fun WhseReceiptTab() {
                         it.optString("no") in itemDocsSet
                 }.also { filtered -> itemHit = filtered.count { it.optString("no") in itemDocsSet } }
             }
-            loading = false
             status = if (!page.complete) "HATA: Mal kabul listesinin tamamı alınamadı. Yenileyin."
-                else if (rows.isEmpty()) (if (q.isNotBlank()) "BOŞ: '$q' ile eşleşen belge/ürün yok" else if (showAll) "BOŞ: Açık ambar mal kabul belgesi yok" else "BOŞ: Size atanmış mal kabul yok")
+                else if (rows.isEmpty()) (if (q.isNotBlank()) "BOŞ: '$q' ile eşleşen belge/ürün yok" else if (allReceipts) "BOŞ: Açık ambar mal kabul belgesi yok" else "BOŞ: Size atanmış mal kabul yok")
                 else "TAMAM: ${rows.size} belge" + (if (itemHit > 0) " · 🔎 '$q' ürününü içerenler dahil" else "")
+            if (dkc && rows.isNotEmpty()) {
+                // Kartlardaki ürünler: yalnız eski paketlerde de bulunan alanlar istenir.
+                val linePage = BcApi.getAllPages(
+                    context,
+                    "receiptLines?\$select=no,itemNo,description",
+                    maxPages = 1000,
+                )
+                if (linePage.complete) {
+                    val visibleNos = rows.mapTo(mutableSetOf()) { it.optString("no") }
+                    productPreviews = receiptProductPreviews(linePage.rows.filter { it.optString("no") in visibleNos })
+                } else {
+                    status += " · ürün önizlemesi alınamadı"
+                }
+                previewLoaded = true
+            }
+            loading = false
         }
     }
     LaunchedEffect(showAll) { load() }
@@ -191,9 +386,11 @@ private fun WhseReceiptTab() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { load() }, enabled = !loading) { WmsRefreshLabel(loading) }
             Spacer(Modifier.width(12.dp))
-            FilterChip(selected = !showAll, onClick = { showAll = false }, label = { Text("Bana atanan") })
-            Spacer(Modifier.width(6.dp))
-            FilterChip(selected = showAll, onClick = { showAll = true }, label = { Text("Tümü") })
+            if (!dkc) {
+                FilterChip(selected = !showAll, onClick = { showAll = false }, label = { Text("Bana atanan") })
+                Spacer(Modifier.width(6.dp))
+                FilterChip(selected = showAll, onClick = { showAll = true }, label = { Text("Tümü") })
+            }
         }
         Spacer(Modifier.height(8.dp))
         com.dynops.bcwms.ui.DocSearchBar(value = search, onValueChange = { search = it }, onSearch = { load() }, label = "Mal kabul no ile ara")
@@ -203,7 +400,12 @@ private fun WhseReceiptTab() {
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(shownRows) { d ->
-                OperationDocumentCard(
+                if (dkc) DkcReceiptCard(
+                    receipt = d,
+                    products = productPreviews[d.optString("no")].orEmpty(),
+                    previewLoaded = previewLoaded,
+                    onClick = { selected = d.optString("no") },
+                ) else OperationDocumentCard(
                     title = d.optString("no"),
                     metadata = receiptVendorLine(d.optString("vendorSourceName"), d.optString("sourceNo")) +
                         "\nLokasyon: ${firstValue(d, "locationCode")}  ·  Atanan: ${rawValue(d, "assignedUserName", "assignedUserId").ifBlank { "Atanmamış" }}",
@@ -211,7 +413,7 @@ private fun WhseReceiptTab() {
                     onClick = { selected = d.optString("no") },
                 )
             }
-            if (rows.isEmpty() && !loading) item { EmptyState(if (showAll) "Açık ambar mal kabul belgesi yok. PO'dan direkt mal kabul için sağdaki sekmeyi kullanın." else "Size atanmış mal kabul yok. Tümünü görmek için \"Tümü\" seçin.") }
+            if (rows.isEmpty() && !loading) item { EmptyState(if (dkc || showAll) "Açık ambar mal kabul belgesi yok. PO'dan direkt mal kabul için sağdaki sekmeyi kullanın." else "Size atanmış mal kabul yok. Tümünü görmek için \"Tümü\" seçin.") }
         }
     }
 }
@@ -245,6 +447,19 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
     val terminalReceiptLabels = remember { terminalPrintsReceiptLabels() }
     var lotLabelsToo by remember(no) { mutableStateOf(false) }
     var receiptLabelSummary by remember(no) { mutableStateOf("") }
+    // DKC mal kabulü (Element 4, 11 Ara 2026): sahiplik kilidi yok; kayıttan sonra ürün etiketi
+    // (kaydedilen satırlar listelenir, operatör adetleri seçip basar); LP numarası okutulabilir.
+    val dkc = remember { hasFeature(TenantFeature.DkcReceiving) }
+    // BC paketinde ürün etiketi / numarayla LP başlatma var mı (Element 4 Production eski paket).
+    var capabilities by remember { mutableStateOf(ReceivingCapabilities.UNKNOWN) }
+    LaunchedEffect(dkc) { if (dkc) capabilities = ReceivingCapabilityCache.get(context) }
+    val productLabelsOffered = dkc && capabilities.offersProductLabels
+    var printReceiptLabels by remember(no) { mutableStateOf(dkc) }
+    var receiptLabelRowsState by remember(no) { mutableStateOf<List<ReceiptLabelRow>>(emptyList()) }
+    var showReceiptLabels by remember(no) { mutableStateOf(false) }
+    var mteAfterLabels by remember(no) { mutableStateOf(false) }
+    // null = kapalı; dolu = "Palet Başlat" penceresi (okutulan LP numarasıyla ön dolu olabilir).
+    var lpStartPrefill by remember(no) { mutableStateOf<String?>(null) }
     val receiptLpLayout = rememberLabelLayoutChoice(LabelLayoutKind.LP)
     val receiptLotLayout = rememberLabelLayoutChoice(LabelLayoutKind.Lot)
     // TOPLU POST: satır onayı (PATCH receiptLines) belgeyi ASLA postlamaz —
@@ -321,7 +536,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
     LaunchedEffect(no) { reload() }
 
     fun action(name: String, body: String, okMsg: String, onResult: (BcApi.ApiResult) -> Unit = {}) {
-        if (!canMutateAssignedDocument(header?.optString("assignedUserId").orEmpty(), myUserId)) {
+        if (!dkc && !canMutateAssignedDocument(header?.optString("assignedUserId").orEmpty(), myUserId)) {
             status = documentOwnershipMessage(header?.optString("assignedUserId").orEmpty(), myUserId)
             return
         }
@@ -354,6 +569,51 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
         }
     }
 
+    /**
+     * "Palet Başlat". [requestedLpNo] boşsa numarayı BC verir (startLP). Doluysa (DKC mal kabulü)
+     * BC o numaralı LP'yi kullanır, yoksa o numarayla açar (startLPWithNo). Raf sorulmaz.
+     */
+    fun startLp(requestedLpNo: String = "") {
+        scope.launch {
+            busy = true
+            status = "Uygun palet şablonu belirleniyor..."
+            val template = resolveLpTemplate(context, LpPurpose.PALLET)
+            if (template == null) {
+                status = "HATA: Uygun palet şablonu belirlenemedi. BC'de PALLET-EUR şablonunu kontrol edin."
+                busy = false
+                return@launch
+            }
+            val r = if (requestedLpNo.isBlank()) BcApi.boundAction(
+                context, "receipts", no, "startLP",
+                JSONObject().apply { put("lpTemplateCode", template) }.toString(),
+            ) else BcApi.boundAction(
+                context, "receipts", no, "startLPWithNo",
+                receiptStartLpWithNoBody(requestedLpNo, template),
+            )
+            val createdLp = if (r.ok) BcApi.scalarValue(r.body).trim() else ""
+            status = when {
+                !r.ok && requestedLpNo.isNotBlank() && receiptStartLpWithNoMissing(r.httpCode, r.body) -> {
+                    capabilities = ReceivingCapabilityCache.markStartLpWithNoMissing(context)
+                    "HATA: Bu ortamda LP numarası okutarak başlatma henüz yok (Business Central paketi güncellenmeli). " +
+                        "Palet Başlat'a tekrar basın; numarayı sistem verir."
+                }
+                !r.ok -> QcErrorParser.friendlyStatus(BcApi.errorMessage(r.body), r.httpCode)
+                createdLp.isBlank() -> "HATA: LP oluşturuldu ancak numarası alınamadı. Belgeyi yenileyip kontrol edin."
+                else -> "TAMAM: $createdLp başlatıldı"
+            }
+            if (createdLp.isNotBlank()) {
+                activeLp = createdLp
+                // LP'den önce miktarı girilmiş satırlar operatör onayıyla LP'ye bağlanır.
+                val waiting = receiptLinesAwaitingLp(lines, touched)
+                if (waiting.isNotEmpty()) attachPrompt = createdLp to waiting
+            }
+            busy = false
+            // Başlık alanı API replikasında kısa süre gecikse
+            // bile başarılı startLP yanıtını kaybetme.
+            if (createdLp.isNotBlank()) reload(preserveActiveLp = createdLp)
+        }
+    }
+
     suspend fun assignReceiptLot(lineNo: Int): Result<String> {
         if (lineNo <= 0)
             return Result.failure(IllegalStateException("Mal kabul satırı belirlenemedi."))
@@ -377,8 +637,11 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
 
     val h = header
     val assignedUserId = h?.optString("assignedUserId")?.trim().orEmpty()
-    val canMutate = headerLoaded && linesComplete &&
-        canMutateAssignedDocument(assignedUserId, myUserId)
+    val canMutate = canMutateReceipt(dkc, headerLoaded, linesComplete, assignedUserId, myUserId)
+    // Sahiplik kilidi olmayan (DKC) akışta işlem ancak belge yüklenmediyse engellenir.
+    val notMutableMessage: () -> String = {
+        if (dkc) "Belge satırları yüklenmedi. Yenileyin." else documentOwnershipMessage(assignedUserId, myUserId)
+    }
     val vehicleInfoRequired = h?.optBoolean("vehicleInfoRequired") == true
     val vehiclePlate = h?.optString("vehiclePlateNo")?.trim().orEmpty()
     val driverCode = h?.optString("driverCode")?.trim().orEmpty()
@@ -387,7 +650,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
     // Donanım tarayıcı: satırı okut → 1 eşleşme miktar ekranını açar, çok eşleşme
     // listeyi o ürüne filtreler, eşleşme yoksa uyarı. Dialog/sheet açıkken kapalı.
     DocumentScanHandler(
-        enabled = canMutate && !busy && !showQty && !showScan,
+        enabled = canMutate && !busy && !showQty && !showScan && lpStartPrefill == null,
         lines = lines,
         onSingleMatch = { line, r ->
             scannedItem = line.optString("itemNo"); scannedLine = line
@@ -400,7 +663,13 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
             showQty = true
         },
         onMultiMatch = { itemNo, _ -> scanFilter = itemNo; status = "TAMAM: '$itemNo' için birden fazla satır — birini seçin" },
-        onNoMatch = { r -> status = "⚠️ '${r.itemNo ?: r.value}' bu belgede yok" },
+        onNoMatch = { r ->
+            // DKC mal kabulü: LP etiketi okutulunca "Palet Başlat" o numarayla açılır.
+            if (dkc && r.kind == BarcodeKind.Lp && capabilities.offersLpNoEntry) {
+                if (activeLp == null) lpStartPrefill = normalizedReceiptLpNo(r.value)
+                else status = "⚠️ Açık palet var: $activeLp. Yeni LP için önce Palet Kapat'a basın."
+            } else status = "⚠️ '${r.itemNo ?: r.value}' bu belgede yok"
+        },
     )
     val displayLines = if (scanFilter.isBlank()) lines else lines.filter { matchLinesByBarcode(listOf(it), com.dynops.bcwms.scanner.BarcodeIntentResolver.resolve(scanFilter)).isNotEmpty() }
 
@@ -438,7 +707,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                 subtitle = receiptVendorLine(h?.optString("vendorSourceName").orEmpty(), h?.optString("sourceNo").orEmpty()) +
                     "\nLokasyon: ${h?.optString("locationCode") ?: ""}" +
                     (activeLp?.let { "\nAçık palet: $it" } ?: ""),
-                badge = rawValue(h ?: JSONObject(), "assignedUserName", "assignedUserId").ifBlank { "Atanmadı" },
+                badge = if (dkc) null else rawValue(h ?: JSONObject(), "assignedUserName", "assignedUserId").ifBlank { "Atanmadı" },
                 percent = h?.optDouble("percentComplete")?.toInt() ?: 0
             )
             if (vehicleInfoRequired) {
@@ -456,7 +725,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
             LineReadySummary(ready = readyCount, total = lines.size, stagedQty = postQty)
             Spacer(Modifier.height(6.dp))
             StatusText(status)
-            if (!canMutate && headerLoaded) {
+            if (!dkc && !canMutate && headerLoaded) {
                 Text(
                     documentOwnershipMessage(assignedUserId, myUserId),
                     color = bcwmsStatus().danger,
@@ -551,7 +820,12 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                             }
                             if (!skipPrinting) Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = printReceipt, onCheckedChange = { printReceipt = it }, enabled = !busy)
-                                Text("Belgeyi yazdır", fontSize = 13.sp)
+                                Text(if (dkc) "A4 belge" else "Belgeyi yazdır", fontSize = 13.sp, maxLines = 1)
+                                // DKC mal kabulü: kayıttan sonra kaydedilen satırların ürün etiketi.
+                                if (productLabelsOffered) {
+                                    Checkbox(checked = printReceiptLabels, onCheckedChange = { printReceiptLabels = it }, enabled = !busy)
+                                    Text("Etiket", fontSize = 13.sp, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -584,7 +858,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (!canMutate) {
+                    if (!dkc && !canMutate) {
                         Button(
                             onClick = {
                                 scope.launch {
@@ -603,7 +877,8 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                     } else {
                         Button(
                             onClick = { showScan = true },
-                            enabled = !busy,
+                            // Sahiplik kilidi olan akışta bu dal yalnız canMutate iken çizilir.
+                            enabled = !busy && canMutate,
                             modifier = Modifier.weight(0.9f).height(46.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp),
                         ) { WmsActionLabel(WmsGlyph.SCAN, "Tara") }
@@ -611,38 +886,11 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                         if (activeLp == null) {
                             OutlinedButton(
                                 onClick = {
-                                    scope.launch {
-                                        busy = true
-                                        status = "Uygun palet şablonu belirleniyor..."
-                                        val template = resolveLpTemplate(context, LpPurpose.PALLET)
-                                        if (template == null) {
-                                            status = "HATA: Uygun palet şablonu belirlenemedi. BC'de PALLET-EUR şablonunu kontrol edin."
-                                            busy = false
-                                            return@launch
-                                        }
-                                        val r = BcApi.boundAction(
-                                            context, "receipts", no, "startLP",
-                                            JSONObject().apply { put("lpTemplateCode", template) }.toString(),
-                                        )
-                                        val createdLp = if (r.ok) BcApi.scalarValue(r.body).trim() else ""
-                                        status = when {
-                                            !r.ok -> QcErrorParser.friendlyStatus(BcApi.errorMessage(r.body), r.httpCode)
-                                            createdLp.isBlank() -> "HATA: LP oluşturuldu ancak numarası alınamadı. Belgeyi yenileyip kontrol edin."
-                                            else -> "TAMAM: $createdLp başlatıldı"
-                                        }
-                                        if (createdLp.isNotBlank()) {
-                                            activeLp = createdLp
-                                            // LP'den önce miktarı girilmiş satırlar operatör onayıyla LP'ye bağlanır.
-                                            val waiting = receiptLinesAwaitingLp(lines, touched)
-                                            if (waiting.isNotEmpty()) attachPrompt = createdLp to waiting
-                                        }
-                                        busy = false
-                                        // Başlık alanı API replikasında kısa süre gecikse
-                                        // bile başarılı startLP yanıtını kaybetme.
-                                        if (createdLp.isNotBlank()) reload(preserveActiveLp = createdLp)
-                                    }
+                                    // DKC mal kabulü: önce LP numarası sorulur (okut / yaz / boş bırak).
+                                    // Eski BC paketinde (numarayla başlatma yok) doğrudan başlatılır.
+                                    if (dkc && capabilities.offersLpNoEntry) lpStartPrefill = "" else startLp()
                                 },
-                                enabled = !busy,
+                                enabled = !busy && canMutate,
                                 modifier = Modifier.weight(1f).height(46.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) { Text("Palet Başlat", maxLines = 1) }
@@ -669,7 +917,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                                         }
                                     }
                                 },
-                                enabled = !busy,
+                                enabled = !busy && canMutate,
                                 modifier = Modifier.weight(1f).height(46.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) { Text("Palet Kapat", maxLines = 1) }
@@ -715,7 +963,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
             onConfirm = {
                 showPostConfirm = false
                 scope.launch {
-                    if (!canMutateAssignedDocument(header?.optString("assignedUserId").orEmpty(), myUserId)) {
+                    if (!dkc && !canMutateAssignedDocument(header?.optString("assignedUserId").orEmpty(), myUserId)) {
                         status = documentOwnershipMessage(header?.optString("assignedUserId").orEmpty(), myUserId)
                         return@launch
                     }
@@ -763,7 +1011,38 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                     val autoLabels = receiptAutoLpLabels(com.dynops.bcwms.BuildConfig.FLAVOR, skipPrinting)
                     val labelCandidates = receiptPostLpCandidates(postLines, header?.optString("lpNo"), activeLp)
                     val lpLinesBeforePost = if (autoLabels) fetchReceiptLpLines(context, no) else null
-                    val r = BcApi.boundAction(context, "receipts", no, postRequest.action, postRequest.body)
+                    // DKC mal kabulü: ürün etiketi satırları kayıttan ÖNCE alınır (BC tamamen
+                    // kaydedilen belgeyi siler). "Yazdırmadan kaydet" etiketi de kapatır.
+                    val labelRows = if (productLabelsOffered && printReceiptLabels && !skipPrinting) receiptLabelRows(postLines) else emptyList()
+                    val lpInvolved = receiptPostInvolvesLp(postLines, header?.optString("lpNo"), activeLp)
+                    // Kayıttan sonra: önce ürün etiketleri, LP'li kabulde ardından LP etiketleri ekranı.
+                    val showAfterPost: () -> Unit = {
+                        if (labelRows.isNotEmpty()) {
+                            receiptLabelRowsState = labelRows
+                            mteAfterLabels = lpInvolved
+                            showReceiptLabels = true
+                        } else showReceiptMte = true
+                    }
+                    var r = if (dkc) {
+                        // DKC (23 Kas 2026): çok LP'li palet kabulü uzun sürer; kısa istemci
+                        // "timeout" deyip kaydı başarısız gösteriyordu.
+                        BcApi.boundActionLongRunning(context, "receipts", no, postRequest.action, postRequest.body)
+                    } else BcApi.boundAction(context, "receipts", no, postRequest.action, postRequest.body)
+                    // Yanıt kaybolduysa (zaman aşımı) BC'de kaydın olup olmadığına bak: tamamen
+                    // kaydedilen belge silinir, kısmi kayıtta alınan miktar artar.
+                    var postVerifiedAfterError = false
+                    val postAnswerLost = dkc && !r.ok && BcApi.isAmbiguousMutationFailure(r)
+                    if (postAnswerLost) {
+                        status = "BC yanıtı gecikti; kayıt kontrol ediliyor..."
+                        val safeNo = no.replace("'", "''")
+                        val head = BcApi.get(context, "receipts('$safeNo')")
+                        if (head.httpCode == 404) postVerifiedAfterError = true
+                        else if (head.ok) {
+                            val after = BcApi.getAllPages(context, "receiptLines?\$filter=no eq '$safeNo'&\$top=100")
+                            if (after.complete) postVerifiedAfterError = receiptQtyReceivedIncreased(lines, after.rows)
+                        }
+                        if (postVerifiedAfterError) r = BcApi.ApiResult(true, 200, "")
+                    }
                     if (r.ok && terminalReceiptLabels) {
                         touched = emptySet()
                         receiptLabelSummary = ""
@@ -800,7 +1079,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                             receiptLabelSummary = status
                         }
                         busy = false
-                        showReceiptMte = true
+                        showAfterPost()
                         return@launch
                     }
                     // BADE (16 Eyl 2026): Kurulum "Manual Receipt Label Print" açıksa
@@ -809,14 +1088,16 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                     busy = false
                     status = if (r.ok) {
                         if (manualLabelPrint) "TAMAM: Mal kabul kaydedildi. Etiketler basılmadı; Etiket Yazdır ile basın."
+                        else if (postVerifiedAfterError) "TAMAM: Mal kabul kaydedildi (BC yanıtı geç geldi, kayıt doğrulandı)."
                         else "TAMAM: Mal kabul kaydedildi."
-                    } else missingReceiptPostBackendStatus(r.httpCode, r.body)
+                    } else if (postAnswerLost) receiptPostUnverifiedStatus()
+                    else missingReceiptPostBackendStatus(r.httpCode, r.body)
                         ?: receiptPostFailureStatus(BcApi.errorMessage(r.body), r.httpCode)
                     if (r.ok) {
                         touched = emptySet()
                         // Keep the successful receipt visible until labels have been checked.
                         // Reloading immediately navigates away when BC deletes a fully posted receipt.
-                        showReceiptMte = true
+                        showAfterPost()
                     }
                 }
             },
@@ -858,6 +1139,22 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
             receiptNo = no, manualPrint = manualLabelPrint,
             printSummary = if (terminalReceiptLabels) receiptLabelSummary else "",
             onDismiss = { showReceiptMte = false; reload() },
+        )
+    }
+
+    if (showReceiptLabels) {
+        ReceiptLabelSheet(receiptNo = no, initialRows = receiptLabelRowsState, onDismiss = {
+            showReceiptLabels = false
+            // LP'li kabulde LP etiketleri ekranı ardından açılır.
+            if (mteAfterLabels) showReceiptMte = true else reload()
+        })
+    }
+
+    lpStartPrefill?.let { prefill ->
+        ReceiptLpStartDialog(
+            initialLpNo = prefill,
+            onDismiss = { lpStartPrefill = null },
+            onStart = { lpNo -> lpStartPrefill = null; startLp(lpNo) },
         )
     }
 
@@ -947,8 +1244,31 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
     }
     val bulkLine = bulkLpTarget
     if (bulkLine != null) {
-        val outstanding = (bulkLine.optDouble("quantity") - bulkLine.optDouble("qtyReceived")).coerceAtLeast(0.0)
+        // DKC mal kabulü: fazla teslim toleransı varsa üst sınır BC'nin hesapladığı en çok miktar
+        // (eski BC paketinde alan yok: kalan miktar). Diğerlerinde kalan miktar.
+        val toleranceLimit = dkc && bulkLine.has("maxQtyToReceive")
+        val outstanding = if (toleranceLimit) receiptMaxQty(bulkLine)
+            else (bulkLine.optDouble("quantity") - bulkLine.optDouble("qtyReceived")).coerceAtLeast(0.0)
+        // DKC mal kabulü: LP şablonu (palet/kutu…) seçilebilir; varsayılan otomatik bulunan palet şablonu.
+        var bulkTemplates by remember(bulkLine) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var bulkTemplate by remember(bulkLine) { mutableStateOf("") }
+        LaunchedEffect(bulkLine) {
+            if (!dkc) return@LaunchedEffect
+            val page = BcApi.getAllPages(context, "licensePlateTemplates?\$top=100&\$select=code,description")
+            if (page.complete) {
+                val all = page.rows.map { it.optString("code") to it.optString("description") }
+                    .filter { it.first.isNotBlank() }.sortedBy { it.first }
+                val default = chooseLpTemplate(all, LpPurpose.PALLET).orEmpty()
+                // Seçilecek tek şablon varsa ya da varsayılan bulunamıyorsa da liste gösterilir.
+                bulkTemplate = default
+                bulkTemplates = all
+            }
+        }
         BulkReceiptLpSheet(
+            templates = bulkTemplates,
+            selectedTemplate = bulkTemplate,
+            onTemplate = { bulkTemplate = it },
+            toleranceLimit = toleranceLimit,
             itemNo = bulkLine.optString("itemNo"),
             uom = bulkLine.optString("unitOfMeasureCode"),
             maxExpectedQty = outstanding,
@@ -965,7 +1285,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                 scope.launch {
                     busy = true
                     status = "Boş palet LP taslakları hazırlanıyor..."
-                    val template = resolveLpTemplate(context, LpPurpose.PALLET)
+                    val template = bulkTemplate.ifBlank { resolveLpTemplate(context, LpPurpose.PALLET).orEmpty() }.ifBlank { null }
                     if (template == null) {
                         busy = false
                         status = "HATA: Uygun palet şablonu belirlenemedi."
@@ -1023,6 +1343,12 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                 (line?.optString("description2")?.trim()?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
             initialQty = line?.optDouble("qtyToReceive")?.takeIf { it > 0 } ?: 1.0,
             initialUom = line?.optString("unitOfMeasureCode") ?: "",
+            // DKC mal kabulü: tolerans (Over-Receipt Code) varsa kalanın üstü girilebilir; sınırı BC verir.
+            // Eski BC paketinde alan yok: üst sınır konmaz, BC kendi doğrular (eski davranış).
+            maximumQuantity = line?.takeIf { dkc && it.has("maxQtyToReceive") }?.let { receiptMaxQty(it) },
+            // KG ile alınan, ana birimi ADET olan üründe adet karşılığı ve adetle giriş.
+            conversionUnit = line?.takeIf { dkc && receiptBaseQuantity(it, 1.0) != null }?.optString("baseUnitOfMeasure").orEmpty(),
+            conversionFactor = line?.takeIf { dkc }?.let { receiptBaseQuantity(it, 1.0) } ?: 0.0,
             initialLot = scanLot,
             initialSerial = scanSerial,
             initialSupplierLot = scanSupplierLot,
@@ -1045,7 +1371,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
                 scanLot = ""; scanSerial = ""; scanSupplierLot = ""; scanExpiryDate = ""
                 val ln = scannedLine
                 if (ln == null) { status = "HATA: Satır eşleşmedi — listeden seçin"; return@QuantityDialogSheet }
-                if (!canMutate) { status = documentOwnershipMessage(assignedUserId, myUserId); return@QuantityDialogSheet }
+                if (!canMutate) { status = notMutableMessage(); return@QuantityDialogSheet }
                 scope.launch {
                     busy = true; status = "Satır güncelleniyor..."
                     val body = JSONObject().apply {
@@ -1079,13 +1405,15 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
         val firstGroupLine = gt.lines.first()
         val capReceipt: (JSONObject) -> Double = { l ->
             val q = l.optDouble("quantity"); val rec = l.optDouble("qtyReceived")
-            if (q > 0) (q - rec).coerceAtLeast(0.0) else (l.optDouble("qtyToReceive").takeIf { it > 0 } ?: 1.0)
+            if (q > 0) (if (dkc) receiptMaxQty(l) else (q - rec).coerceAtLeast(0.0))
+            else (l.optDouble("qtyToReceive").takeIf { it > 0 } ?: 1.0)
         }
         QuantityDialogSheet(
             title = "İade Miktarı (${gt.count} satıra dağıtılır)",
             itemNo = gt.itemNo,
             initialQty = gt.totalOutstanding.takeIf { it > 0 } ?: 1.0,
-            maximumQuantity = gt.totalOutstanding,
+            // DKC mal kabulü: grup sınırı da tolerans dahil en çok miktar.
+            maximumQuantity = if (dkc) gt.lines.sumOf { capReceipt(it) } else gt.totalOutstanding,
             initialUom = gt.lines.first().optString("unitOfMeasureCode"),
             initialLot = gt.lines.first().optString("lotNo"),
             initialSerial = gt.lines.first().optString("serialNo"),
@@ -1107,7 +1435,7 @@ private fun ReceiveDocument(no: String, onBack: () -> Unit) {
             onDismiss = { groupTarget = null },
             onConfirm = { res ->
                 groupTarget = null
-                if (!canMutate) { status = documentOwnershipMessage(assignedUserId, myUserId); return@QuantityDialogSheet }
+                if (!canMutate) { status = notMutableMessage(); return@QuantityDialogSheet }
                 scope.launch {
                     busy = true; status = "Grup dağıtılıyor..."
                     val plan = distributeQty(gt, res.quantity, capReceipt)
@@ -1392,6 +1720,13 @@ private fun ReceivePurchaseOrder(no: String, onBack: () -> Unit) {
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var invoiceToo by remember { mutableStateOf(false) }
+    // DKC mal kabulü (Element 4, 11 Ara 2026): PO'dan doğrudan kabulde de kayıttan sonra ürün etiketi.
+    val dkc = remember { hasFeature(TenantFeature.DkcReceiving) }
+    var capabilities by remember { mutableStateOf(ReceivingCapabilities.UNKNOWN) }
+    LaunchedEffect(dkc) { if (dkc) capabilities = ReceivingCapabilityCache.get(context) }
+    val productLabelsOffered = dkc && capabilities.offersProductLabels
+    var printReceiptLabels by remember(no) { mutableStateOf(dkc) }
+    var receiptLabelRowsState by remember(no) { mutableStateOf<List<ReceiptLabelRow>>(emptyList()) }
     var qtyLine by remember { mutableStateOf<JSONObject?>(null) }
     var showScan by remember { mutableStateOf(false) }
     var scanFilter by remember { mutableStateOf("") }
@@ -1544,6 +1879,10 @@ private fun ReceivePurchaseOrder(no: String, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = invoiceToo, onCheckedChange = { invoiceToo = it })
                 Text("Aynı zamanda faturalandır", fontSize = 13.sp)
+                if (productLabelsOffered) {
+                    Checkbox(checked = printReceiptLabels, onCheckedChange = { printReceiptLabels = it })
+                    Text("Etiket", fontSize = 13.sp)
+                }
             }
         }
 
@@ -1606,15 +1945,27 @@ private fun ReceivePurchaseOrder(no: String, onBack: () -> Unit) {
                         return@launch
                     }
                     status = "Mal kabul kaydı..."
+                    // Etiket satırları kayıttan önce alınır: kayıt satırdaki miktarı sıfırlar.
+                    val labelRows = if (productLabelsOffered && printReceiptLabels) receiptLabelRows(postLines) else emptyList()
                     val body = JSONObject().apply { put("invoice", invoiceToo) }.toString()
                     val r = BcApi.boundAction(context, "purchaseSources", no, "receive", body)
                     busy = false
                     status = if (r.ok) "TAMAM: Satınalma mal kabulü kaydedildi."
                         else QcErrorParser.friendlyStatus(BcApi.errorMessage(r.body), r.httpCode)
-                    if (r.ok) { touched = emptySet(); reload() }
+                    if (r.ok) {
+                        touched = emptySet()
+                        if (labelRows.isNotEmpty()) receiptLabelRowsState = labelRows else reload()
+                    }
                 }
             },
         )
+    }
+
+    if (receiptLabelRowsState.isNotEmpty()) {
+        ReceiptLabelSheet(receiptNo = no, initialRows = receiptLabelRowsState, onDismiss = {
+            receiptLabelRowsState = emptyList()
+            reload()
+        })
     }
 
     val ql = qtyLine
