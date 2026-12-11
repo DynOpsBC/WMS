@@ -23,6 +23,12 @@ enum class TenantFeature {
 
     /** DKC'nin parçalı toplaması: tek kuyruk, satıra miktar girilir, girilen kadar kaydedilir. */
     PartialPick,
+
+    /** Mal kabul DKC'deki gibi: liste hep tümü, sahiplik kilidi yok, kayıttan sonra ürün etiketi, A4 belge. */
+    DkcReceiving,
+
+    /** Yerleştirme DKC'deki gibi: belge kartında ürün adları, Palet Yerleştir. */
+    DkcPutAway,
 }
 
 fun hasFeature(feature: TenantFeature, flavor: String = BuildConfig.FLAVOR): Boolean = when {
@@ -34,6 +40,9 @@ fun hasFeature(feature: TenantFeature, flavor: String = BuildConfig.FLAVOR): Boo
         TenantFeature.OutputBoxPallet -> false
         // 11 Ara 2026, kullanıcı kararı: toplama DKC ile aynı.
         TenantFeature.PartialPick -> true
+        // 11 Ara 2026, kullanıcı kararı: mal kabul ve yerleştirme de DKC'nin son sürümü gibi.
+        TenantFeature.DkcReceiving -> true
+        TenantFeature.DkcPutAway -> true
     }
     else -> false
 }
