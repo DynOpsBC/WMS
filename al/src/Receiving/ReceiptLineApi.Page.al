@@ -42,6 +42,13 @@ page 72227 "DOPSWHS Receipt Line API"
                 field(licensePlateNo; Rec."DOPSWHS LP No.") { Caption = 'licensePlateNo'; }
                 field(receiptLpAllocations; LpAllocations) { Caption = 'receiptLpAllocations'; Editable = false; }
                 field(bulkLpCount; BulkLpCount) { Caption = 'bulkLpCount'; Editable = false; }
+                // Element 4 (11 Ara 2026, DKC ile aynı alanlar): KG ile alınan, ana birimi ADET olan
+                // üründe terminal adet karşılığını gösterir ve etikete adet yazar.
+                field(qtyPerUnitOfMeasure; Rec."Qty. per Unit of Measure") { Caption = 'qtyPerUnitOfMeasure'; Editable = false; }
+                field(baseUnitOfMeasure; BaseUnitOfMeasure) { Caption = 'baseUnitOfMeasure'; Editable = false; }
+                // Fazla teslim alma toleransıyla alınabilecek en çok miktar (toleranssız satırda
+                // kalan miktar). Terminal üst sınırı buradan alır.
+                field(maxQtyToReceive; MaxQtyToReceive) { Caption = 'maxQtyToReceive'; Editable = false; }
             }
         }
     }
@@ -63,8 +70,12 @@ page 72227 "DOPSWHS Receipt Line API"
     begin
         // GTIN kolonu için Item'dan çöz (WI Receiving grid'inde GTIN kolonu var).
         Clear(ItemGtin);
-        if (Rec."Item No." <> '') and Item.Get(Rec."Item No.") then
+        Clear(BaseUnitOfMeasure);
+        MaxQtyToReceive := ReceiptMgmt.MaxQtyToReceive(Rec);
+        if (Rec."Item No." <> '') and Item.Get(Rec."Item No.") then begin
             ItemGtin := Item.GTIN;
+            BaseUnitOfMeasure := Item."Base Unit of Measure";
+        end;
         // GET yalnız mevcut BC item-tracking bilgisini okur. İç lot numarası
         // satır açılırken üretilmez; operatör terminalde "Lot No Ata" dediğinde
         // aşağıdaki bound action standart Item."Lot Nos." serisini tüketir.
@@ -126,4 +137,6 @@ page 72227 "DOPSWHS Receipt Line API"
         ExpirationDateRequired: Boolean;
         BulkLpCount: Integer;
         ItemGtin: Code[14];
+        BaseUnitOfMeasure: Code[10];
+        MaxQtyToReceive: Decimal;
 }

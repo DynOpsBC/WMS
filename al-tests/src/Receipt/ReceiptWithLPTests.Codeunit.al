@@ -781,6 +781,189 @@ codeunit 72133 "DOPSWHS Receipt With LP Tests"
         Assert.ExpectedError('bir LP''ye bağlı değil');
     end;
 
+    // ---- Element 4 (11 Ara 2026): numarayla LP başlatma, rafsız LP, tolerans üst sınırı ----
+
+    [Test]
+    [TransactionModel(TransactionModel::AutoRollback)]
+    procedure StartLpWithNoCreatesTheMissingLpUnderThatNumber()
+    var
+        TestHelper: Codeunit "DOPSWHS Test Helper";
+        WhseReceiptHeader: Record "Warehouse Receipt Header";
+        WhseReceiptLine: Record "Warehouse Receipt Line";
+        LP: Record "DOPSWHS LP Header";
+        ReceiptMgmt: Codeunit "DOPSWHS Receipt Mgmt";
+        LpNo: Code[20];
+    begin
+        TestHelper.EnsureSetup();
+        CreateReceipt(WhseReceiptHeader, WhseReceiptLine, 'PO-E4-LPNO', 12);
+        Assert.IsFalse(LP.Get('E4-PLT-0001'), 'The scanned LP number must not exist before the test.');
+
+        LpNo := ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4-PLT-0001', 'PALLET-EUR');
+
+        Assert.AreEqual('E4-PLT-0001', LpNo, 'The LP must be created under the scanned number, not a series number.');
+        LP.Get(LpNo);
+        Assert.AreEqual(Format(LP.Status::Open), Format(LP.Status), 'The created LP must be open for receipt lines.');
+        Assert.AreEqual(WhseReceiptHeader."Location Code", LP."Location Code", 'The created LP belongs to the receipt location.');
+        Assert.AreEqual('RECEIVE', LP."Bin Code", 'The created LP takes the single receipt bin without asking the operator.');
+        WhseReceiptHeader.Get(WhseReceiptHeader."No.");
+        Assert.AreEqual(LpNo, WhseReceiptHeader."DOPSWHS LP No.", 'The started LP must be linked to the receipt header.');
+        // Aynı numara tekrar gelirse (çift dokunma) aynı LP döner, hata vermez.
+        Assert.AreEqual(LpNo, ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4-PLT-0001', 'PALLET-EUR'), 'A repeated start must return the same open LP.');
+        ReceiptMgmt.ConfirmLine(WhseReceiptLine, 12, '', '', 0D, LpNo, 'RECEIVE');
+        LP.Get(LpNo);
+        Assert.AreEqual(12, LP."Planned Quantity", 'The receipt line must be staged on the scanned LP.');
+        // Başka numara: önce açık LP kapatılmalı.
+        asserterror ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4-PLT-0002', 'PALLET-EUR');
+        Assert.ExpectedError('önce onu kapatın');
+    end;
+
+    [Test]
+    [TransactionModel(TransactionModel::AutoRollback)]
+    procedure StartLpWithBlankNoBehavesLikeStartLp()
+    var
+        TestHelper: Codeunit "DOPSWHS Test Helper";
+        WhseReceiptHeader: Record "Warehouse Receipt Header";
+        WhseReceiptLine: Record "Warehouse Receipt Line";
+        ReceiptMgmt: Codeunit "DOPSWHS Receipt Mgmt";
+        LpNo: Code[20];
+    begin
+        TestHelper.EnsureSetup();
+        CreateReceipt(WhseReceiptHeader, WhseReceiptLine, 'PO-E4-LPBLANK', 5);
+        LpNo := ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, '', 'PALLET-EUR');
+        Assert.AreNotEqual('', LpNo, 'A blank number must fall back to the number series.');
+        Assert.AreEqual(LpNo, ReceiptMgmt.StartLP(WhseReceiptHeader, 'PALLET-EUR'), 'Blank start must be the same open LP that StartLP returns.');
+    end;
+
+    [Test]
+    [TransactionModel(TransactionModel::AutoRollback)]
+    procedure StartLpWithNoReusesAnEmptyOpenLpAndRejectsLpWithContent()
+    var
+        TestHelper: Codeunit "DOPSWHS Test Helper";
+        WhseReceiptHeader: Record "Warehouse Receipt Header";
+        WhseReceiptLine: Record "Warehouse Receipt Line";
+        LP: Record "DOPSWHS LP Header";
+        LPLine: Record "DOPSWHS LP Line";
+        ReceiptMgmt: Codeunit "DOPSWHS Receipt Mgmt";
+    begin
+        TestHelper.EnsureSetup();
+        CreateReceipt(WhseReceiptHeader, WhseReceiptLine, 'PO-E4-LPREUSE', 8);
+
+        // Önceden basılmış boş LP (rafsız, açık): aynı kayıt kullanılır, yenisi açılmaz.
+        LP.Init();
+        LP."No." := 'E4-EMPTY-01';
+        LP."Location Code" := WhseReceiptHeader."Location Code";
+        LP.Status := LP.Status::Open;
+        LP.Insert();
+        Assert.AreEqual('E4-EMPTY-01', ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4-EMPTY-01', 'PALLET-EUR'), 'An empty open LP must be used as it is.');
+        LP.Get('E4-EMPTY-01');
+        Assert.AreEqual('RECEIVE', LP."Bin Code", 'The reused empty LP moves to the receipt bin.');
+
+        // İçerikli LP mal kabulde kullanılamaz (stok iki kez sayılırdı).
+        Clear(WhseReceiptHeader."DOPSWHS LP No.");
+        WhseReceiptHeader.Modify();
+        LP.Init();
+        LP."No." := 'E4-FULL-01';
+        LP."Location Code" := WhseReceiptHeader."Location Code";
+        LP.Status := LP.Status::Open;
+        LP.Insert();
+        LPLine.Init();
+        LPLine."LP No." := 'E4-FULL-01';
+        LPLine."Line No." := 10000;
+        LPLine."Item No." := WhseReceiptLine."Item No.";
+        LPLine.Quantity := 3;
+        LPLine.Insert();
+        asserterror ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4-FULL-01', 'PALLET-EUR');
+        Assert.ExpectedError('ürün var');
+
+        // Kapalı (Built) LP de kullanılamaz.
+        CreateReceiptLP('E4-BUILT-01', WhseReceiptLine, 1, true);
+        asserterror ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4-BUILT-01', 'PALLET-EUR');
+        Assert.ExpectedError('açık değil');
+
+        // Geçersiz karakter LP oluşturmaz.
+        asserterror ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4*01', 'PALLET-EUR');
+        Assert.ExpectedError('yalnız harf');
+    end;
+
+    [Test]
+    [TransactionModel(TransactionModel::AutoRollback)]
+    procedure LineJoinsAnLpWithoutABin()
+    var
+        TestHelper: Codeunit "DOPSWHS Test Helper";
+        Location: Record Location;
+        WhseReceiptHeader: Record "Warehouse Receipt Header";
+        WhseReceiptLine: Record "Warehouse Receipt Line";
+        LP: Record "DOPSWHS LP Header";
+        ReceiptMgmt: Codeunit "DOPSWHS Receipt Mgmt";
+        LpNo: Code[20];
+    begin
+        TestHelper.EnsureSetup();
+        CreateReceipt(WhseReceiptHeader, WhseReceiptLine, 'PO-E4-NOBIN', 6);
+        // Raf zorunlu lokasyonda rafı boş satır: eskiden "önce depo gözünü okutun" hatası veriyordu.
+        if Location.Get(WhseReceiptHeader."Location Code") then begin
+            Location."Bin Mandatory" := true;
+            Location.Modify();
+        end;
+        WhseReceiptLine."Bin Code" := '';
+        WhseReceiptLine.Modify();
+
+        LpNo := ReceiptMgmt.StartLPWithNo(WhseReceiptHeader, 'E4-NOBIN-01', 'PALLET-EUR');
+        LP.Get(LpNo);
+        Assert.AreEqual('', LP."Bin Code", 'Without a receipt bin the LP is created without a bin.');
+        ReceiptMgmt.ConfirmLine(WhseReceiptLine, 6, '', '', 0D, LpNo, '');
+        LP.Get(LpNo);
+        Assert.AreEqual(6, LP."Planned Quantity", 'A line without a bin must still be staged on the LP.');
+        Assert.AreEqual('', LP."Bin Code", 'The LP stays without a bin until the line has one.');
+    end;
+
+    [Test]
+    [TransactionModel(TransactionModel::AutoRollback)]
+    procedure MaxQtyToReceiveWithoutToleranceIsTheOutstandingQuantity()
+    var
+        TestHelper: Codeunit "DOPSWHS Test Helper";
+        WhseReceiptHeader: Record "Warehouse Receipt Header";
+        WhseReceiptLine: Record "Warehouse Receipt Line";
+        ReceiptMgmt: Codeunit "DOPSWHS Receipt Mgmt";
+    begin
+        TestHelper.EnsureSetup();
+        CreateReceipt(WhseReceiptHeader, WhseReceiptLine, 'PO-E4-MAXQTY', 30);
+        // Satın alma satırına bağlı olmayan (tolerans kodu çözülemeyen) satır: kalan miktar.
+        Assert.AreEqual(30, ReceiptMgmt.MaxQtyToReceive(WhseReceiptLine), 'Without an over-receipt code the maximum is the outstanding quantity.');
+        WhseReceiptLine."Qty. Received" := 12;
+        Assert.AreEqual(18, ReceiptMgmt.MaxQtyToReceive(WhseReceiptLine), 'Received quantity reduces the maximum.');
+        WhseReceiptLine."Qty. Received" := 40;
+        Assert.AreEqual(0, ReceiptMgmt.MaxQtyToReceive(WhseReceiptLine), 'The maximum is never negative.');
+    end;
+
+    [Test]
+    [TransactionModel(TransactionModel::AutoRollback)]
+    procedure ReceiptItemLabelIsTurkishAndCarriesLotAndSupplierLot()
+    var
+        Item: Record Item;
+        Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
+        Zpl: Text;
+        SourceDoc: Code[50];
+        Count: Integer;
+    begin
+        if not Item.Get('E4-RCPT-LBL') then begin
+            Item.Init();
+            Item."No." := 'E4-RCPT-LBL';
+            Item.Description := 'Mal kabul etiket testi';
+            Item.Insert();
+        end;
+        Zpl := Dispatcher.BuildReceiptItemLabels(
+            '[{"itemNo":"E4-RCPT-LBL","lotNo":"LOT-7","supplierLotNo":"T-1","quantityText":"25.060 KG","receiptNo":"RE000121","dateText":"11.12.2026","copies":2}]',
+            Count, SourceDoc);
+        Assert.AreEqual(2, Count, 'Two copies must be built.');
+        Assert.AreEqual('RE000121', SourceDoc, 'The print job is named after the receipt.');
+        Assert.IsTrue(Zpl.Contains('MAL KABUL'), 'The label title is Turkish.');
+        Assert.IsTrue(Zpl.Contains('LOT: LOT-7'), 'The lot is printed.');
+        Assert.IsTrue(Zpl.Contains('TED. LOT: T-1'), 'The supplier lot is printed.');
+        Assert.IsTrue(Zpl.Contains('25.060 KG'), 'The quantity text from the terminal is printed.');
+        asserterror Dispatcher.BuildReceiptItemLabels('[]', Count, SourceDoc);
+        Assert.ExpectedError('Yazdırılacak etiket yok');
+    end;
+
     local procedure MarkLpOpen(LpNo: Code[20])
     var
         LP: Record "DOPSWHS LP Header";

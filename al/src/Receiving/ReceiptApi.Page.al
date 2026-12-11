@@ -92,6 +92,24 @@ page 72090 "DOPSWHS Receipt API"
         exit(LpNo);
     end;
 
+    /// <summary>
+    /// Element 4 (11 Ara 2026): okutulan/yazılan numarayla LP başlatır; LP yoksa o numarayla
+    /// oluşturur. lpNo boşsa startLP ile aynıdır. Raf istenmez.
+    /// </summary>
+    [ServiceEnabled]
+    procedure startLPWithNo(lpNo: Code[20]; lpTemplateCode: Code[20]): Text
+    var
+        ReceiptMgmt: Codeunit "DOPSWHS Receipt Mgmt";
+        LegacyWI: Codeunit "DOPSWHS Legacy WI Publisher";
+        DocNo: Code[20];
+        StartedLpNo: Code[20];
+    begin
+        DocNo := Rec."No.";
+        LegacyWI.FireGetReceiptDocument(DocNo);
+        StartedLpNo := ReceiptMgmt.StartLPWithNo(Rec, lpNo, lpTemplateCode);
+        exit(StartedLpNo);
+    end;
+
     /// <summary>lineNosJson: [10000, 20000] — LP'den önce miktarı girilmiş satırlar.</summary>
     [ServiceEnabled]
     procedure attachLinesToLp(lpNo: Code[20]; lineNosJson: Text): Integer

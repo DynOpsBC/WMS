@@ -52,6 +52,51 @@ codeunit 72040 "DOPSWHS LP Management"
         OnAfterBuild(LP);
     end;
 
+    /// <summary>
+    /// Element 4 (11 Ara 2026): operatörün okuttuğu/yazdığı numarayla LP açar (hazır
+    /// LP etiketi). Build ile aynı kurallar ve aynı olaylar; yalnız numara seriden
+    /// gelmez. Numara kullanılıyorsa hata verir. Seri ileride aynı numaraya gelirse
+    /// LP Header OnInsert onu atlar.
+    /// </summary>
+    procedure BuildWithNo(LpNo: Code[20]; TemplateCode: Code[20]; LocationCode: Code[10]; BinCode: Code[20]; var LP: Record "DOPSWHS LP Header")
+    var
+        Template: Record "DOPSWHS LP Template";
+        Location: Record Location;
+        Bin: Record Bin;
+        ExistingLP: Record "DOPSWHS LP Header";
+    begin
+        if LpNo = '' then
+            Error('LP numarası zorunludur.');
+        OnBeforeBuild(TemplateCode, LocationCode, BinCode, LP);
+        if TemplateCode = '' then
+            Error('LP şablon kodu zorunludur.');
+        if not Template.Get(TemplateCode) then
+            Error('%1 LP şablonu bulunamadı.', TemplateCode);
+        if LocationCode = '' then
+            Error('LP oluşturmak için lokasyon kodu zorunludur.');
+        if not Location.Get(LocationCode) then
+            Error('%1 lokasyonu bulunamadı.', LocationCode);
+        if (BinCode <> '') and (not Bin.Get(LocationCode, BinCode)) then
+            Error('%1 rafı %2 lokasyonunda bulunamadı.', BinCode, LocationCode);
+        if ExistingLP.Get(LpNo) then
+            Error('%1 numaralı LP zaten var.', LpNo);
+
+        LogMutation('LP.BuildWithNo');
+        Clear(LP);
+        LP.Init();
+        LP."No." := LpNo;
+        LP."LP Template Code" := TemplateCode;
+        LP."Location Code" := LocationCode;
+        LP."Bin Code" := BinCode;
+        LP.Status := LP.Status::Open;
+        LP."Length cm" := Template."Default Length cm";
+        LP."Width cm" := Template."Default Width cm";
+        LP."Height cm" := Template."Default Height cm";
+        LP.Insert(true);
+        WriteToLedger(LP, LPActionBuilt(), '', BinCode, 0, '', '', '');
+        OnAfterBuild(LP);
+    end;
+
     procedure Stop(var LP: Record "DOPSWHS LP Header"; PrintLabel: Boolean)
     begin
         Stop(LP, PrintLabel, '');

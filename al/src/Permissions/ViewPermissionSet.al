@@ -325,5 +325,6 @@ permissionset 72096 "DOPSWHS-VIEW"
         tabledata "Prod. Order Routing Line" = R,
         tabledata "Prod. Order Component" = R,
         tabledata "Work Center" = R,
-        tabledata Vendor = R;
+        tabledata Vendor = R,
+        tabledata "Over-Receipt Code" = R;
 }

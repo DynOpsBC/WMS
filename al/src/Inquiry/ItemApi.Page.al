@@ -159,6 +159,18 @@ page 72086 "DOPSWHS Item API"
         exit(Dispatcher.PrintProductionItemLabels(rowsJson, printerId));
     end;
 
+    /// <summary>
+    /// Element 4 (11 Ara 2026, DKC ile aynı uç): terminalde mal kabul kaydından sonra kabul
+    /// edilen satırların ürün etiketi (ürün, lot, miktar, mal kabul no). Bağlı kayıt kullanılmaz.
+    /// </summary>
+    [ServiceEnabled]
+    procedure printReceiptLabels(rowsJson: Text; printerId: Code[50]): Integer
+    var
+        Dispatcher: Codeunit "DOPSWHS Print Dispatcher";
+    begin
+        exit(Dispatcher.PrintReceiptItemLabels(rowsJson, printerId));
+    end;
+
     /// <summary>Kitoko terminal: prints the QR-only ETIKETV2 item layout.</summary>
     [ServiceEnabled]
     procedure printLabelsV2(itemNosJson: Text; printerId: Code[50]): Integer

@@ -380,6 +380,7 @@ permissionset 72095 "DOPSWHS-USER"
         tabledata "Prod. Order Component" = R,
         tabledata "Work Center" = R,
         tabledata Vendor = R,
+        tabledata "Over-Receipt Code" = R,
         tabledata "Transfer Header" = RIMD,
         tabledata "Transfer Line" = RIMD,
         tabledata "Transfer Shipment Header" = R,
