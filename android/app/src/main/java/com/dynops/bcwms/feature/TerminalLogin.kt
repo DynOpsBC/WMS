@@ -227,10 +227,12 @@ internal fun TerminalOperatorLogin(onConnected: (Boolean) -> Unit, onConnectionS
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CompanyLogo(brand = resolveCompanyBrand(BcApi.getCompanyName(context), BuildConfig.FLAVOR), height = 32.dp)
+            val loginBrand = resolveCompanyBrand(BcApi.getCompanyName(context), BuildConfig.FLAVOR)
+            CompanyLogo(brand = loginBrand, height = 32.dp)
             Column {
                 Text("Depo girişi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("${com.dynops.bcwms.BuildConfig.TENANT_LABEL} · WMS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Element 4 şirketinde paket adı (Kitoko) yerine Element 4 yazar.
+                Text("${if (loginBrand == com.dynops.bcwms.ui.CompanyBrand.ELEMENT4) loginBrand.shortName else com.dynops.bcwms.BuildConfig.TENANT_LABEL} · WMS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         AppUpdateEntry()
