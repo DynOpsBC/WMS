@@ -36,6 +36,8 @@ page 72092 "DOPSWHS Pick API"
                 field(productionStageBin; Rec."DOPSWHS Prod Stage Bin") { Editable = false; }
                 field(mainLpNo; Rec."DOPSWHS Main LP No.") { Caption = 'mainLpNo'; Editable = false; }
                 field(sourceNo; SourceNo) { Caption = 'sourceNo'; }
+                // DKC'deki gibi (11 Ara 2026): toplamanın çekildiği bütün kaynak belgeler, "Satış siparişi: SS0001 · …".
+                field(sourceSummary; SourceSummary) { Caption = 'sourceSummary'; }
                 field(status; StatusText) { Caption = 'status'; }
                 field(dueDate; DueDate) { Caption = 'dueDate'; }
                 field(percentComplete; PercentComplete) { Caption = 'percentComplete'; }
@@ -279,18 +281,39 @@ page 72092 "DOPSWHS Pick API"
 
     var
         SourceNo: Code[20];
+        SourceSummary: Text;
         DueDate: Date;
         PercentComplete: Decimal;
         StatusText: Text[30];
         ClaimReasonLbl: Label 'Terminalden üzerine alındı.';
 
+    local procedure SourceDocumentCaption(SourceType: Integer; SourceSubtype: Integer; SourceDocNo: Code[20]): Text
+    begin
+        if SourceDocNo = '' then
+            exit('');
+        case SourceType of
+            Database::"Sales Line":
+                if SourceSubtype = 1 then
+                    exit('Satış siparişi: ' + SourceDocNo);
+            Database::"Prod. Order Component", Database::"Prod. Order Line":
+                if SourceSubtype = 3 then
+                    exit('Serbest bırakılmış üretim emri: ' + SourceDocNo);
+            Database::"Job Planning Line":
+                exit('Proje: ' + SourceDocNo);
+        end;
+        exit('Kaynak belge: ' + SourceDocNo);
+    end;
+
     local procedure FillCalculatedFields()
     var
         PickLine: Record "Warehouse Activity Line";
+        Sources: List of [Text];
+        SourceText: Text;
         TotalQty: Decimal;
         HandledQty: Decimal;
     begin
         Clear(SourceNo);
+        Clear(SourceSummary);
         Clear(DueDate);
         Clear(PercentComplete);
         Clear(StatusText);
@@ -303,6 +326,13 @@ page 72092 "DOPSWHS Pick API"
                 if SourceNo = '' then begin
                     SourceNo := PickLine."Source No.";
                     DueDate := PickLine."Due Date";
+                end;
+                SourceText := SourceDocumentCaption(PickLine."Source Type", PickLine."Source Subtype", PickLine."Source No.");
+                if (SourceText <> '') and (not Sources.Contains(SourceText)) then begin
+                    Sources.Add(SourceText);
+                    if SourceSummary <> '' then
+                        SourceSummary += ' · ';
+                    SourceSummary += SourceText;
                 end;
                 TotalQty += PickLine.Quantity;
                 // BC yeni toplamada "Qty. to Handle" alanını önceden doldurur;
