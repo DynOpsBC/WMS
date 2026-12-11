@@ -162,6 +162,12 @@ private fun ClassicPickingModule() {
 @Composable
 private fun V2PickingModule() {
     var flow by rememberSaveable { mutableStateOf(OutboundFlowMode.Multi) }
+    // DKC ve Element 4 (11 Ara 2026): toplama Multi/Mono/Tek SKU ayrımıyla çalışmaz;
+    // tür seçici gösterilmez, bütün toplamalar tek kuyrukta listelenir.
+    if (usesPartialPick()) {
+        V2PicksForFlow(flow, allModes = true)
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         V2FlowSelector(current = flow, onSelect = { flow = it })
         Box(Modifier.weight(1f)) { key(flow) { V2PicksForFlow(flow) } }
@@ -208,7 +214,8 @@ internal fun V2FlowSelector(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun V2PicksForFlow(flow: OutboundFlowMode) {
+private fun V2PicksForFlow(flow: OutboundFlowMode, allModes: Boolean = false) {
+    val queueTitle = if (allModes) "Toplama" else flow.title
     val context = LocalContext.current
     val confirmPickTakeover = rememberPickTakeoverConfirmation()
     val scope = rememberCoroutineScope()
@@ -220,11 +227,13 @@ private fun V2PicksForFlow(flow: OutboundFlowMode) {
     var search by remember { mutableStateOf("") }
     var myUserId by remember { mutableStateOf("") }
     var blockedPick by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // Tek kuyruk: kartta kaynak belge numarası ve toplanacak ürünler yazar.
+    var itemsByPick by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
 
     fun load() {
         scope.launch {
             loading = true
-            status = "${flow.title} işleri yükleniyor…"
+            status = "$queueTitle işleri yükleniyor…"
             val me = BcApi.currentUserId(context)
             myUserId = me
             val ownerClause = when (pickScope) {
@@ -246,22 +255,32 @@ private fun V2PicksForFlow(flow: OutboundFlowMode) {
                 ownerClause,
                 searchClause("no", search),
             )
-            val page = BcApi.getAllPagesWithStandardFallback(
+            val baseSelect = "no,locationCode,assignedUserId,assignedUserName,sourceNo,status,percentComplete,pickMode,mainLpNo"
+            // sourceSummary yeni BC paketinde var; eski pakette alan yoksa istek 400 döner,
+            // o zaman alan olmadan yeniden istenir (kart yalnız sourceNo gösterir).
+            var page = BcApi.getAllPagesWithStandardFallback(
                 context,
-                "picks?\$top=100&\$orderby=no desc&\$select=no,locationCode,assignedUserId,assignedUserName,sourceNo,status,percentComplete,pickMode,mainLpNo$filter",
+                "picks?\$top=100&\$orderby=no desc&\$select=$baseSelect${if (allModes) ",sourceSummary" else ""}$filter",
+            )
+            if (allModes && !page.complete) page = BcApi.getAllPagesWithStandardFallback(
+                context,
+                "picks?\$top=100&\$orderby=no desc&\$select=$baseSelect$filter",
             )
             rows = if (page.complete) page.rows.filter { row ->
                 // BC modu OData kaçışıyla döndürebiliyor: boş mod "_x0020_"
                 // (kaçışlı boşluk) olarak geliyor ve düz karşılaştırmada tutmuyor.
-                val mode = BcEnum.decodeOData(row.optString("pickMode")).trim()
-                if (mode.isBlank()) flow == OutboundFlowMode.Multi
-                else mode.equals(flow.apiValue, ignoreCase = true)
+                pickMatchesFlow(row.optString("pickMode"), flow, allModes)
             } else emptyList()
+            if (allModes && rows.isNotEmpty()) {
+                // Ürünler ayrı istekle gelir; alınamazsa kart yalnız kaynak belgeyi gösterir.
+                val linePage = BcApi.getAllPages(context, "pickLines?\$top=1000&\$select=no,actionType,itemNo,description")
+                itemsByPick = if (linePage.complete) pickItemsByDocument(linePage.rows) else emptyMap()
+            }
             loading = false
             status = when {
                 !page.complete -> "HATA: Toplama kuyruğunun tamamı alınamadı. Yenileyin."
-                rows.isEmpty() -> "${pickScope.label} kapsamında ${flow.title} işi yok."
-                else -> "${rows.size} ${flow.title} toplaması"
+                rows.isEmpty() -> "${pickScope.label} kapsamında $queueTitle işi yok."
+                else -> if (allModes) "${rows.size} toplama" else "${rows.size} ${flow.title} toplaması"
             }
         }
     }
@@ -284,7 +303,10 @@ private fun V2PicksForFlow(flow: OutboundFlowMode) {
     LaunchedEffect(flow, pickScope) { load() }
     val selectedNo = selected
     if (selectedNo != null) {
-        GuidedPickDocument(no = selectedNo, flowMode = flow, onBack = { selected = null; load() })
+        // Parçalı toplama: satır bazında miktar girilir, girilen kadar kaydedilir,
+        // kalan belgede kalır.
+        if (usesPartialPick()) DkcPickDocument(no = selectedNo, onBack = { selected = null; load() })
+        else GuidedPickDocument(no = selectedNo, flowMode = flow, onBack = { selected = null; load() })
         return
     }
 
@@ -323,9 +345,11 @@ private fun V2PicksForFlow(flow: OutboundFlowMode) {
                     owner = owner,
                     onOpen = { if (owner == PickOwner.Other) blockedPick = no to assigned else selected = no },
                     onTake = { takeOver(no) },
+                    shortSource = allModes,
+                    items = itemsByPick[no].orEmpty(),
                 )
             }
-            if (rows.isEmpty() && !loading) item { EmptyState("${flow.title} kuyruğunda açık toplama yok.") }
+            if (rows.isEmpty() && !loading) item { EmptyState(if (allModes) "Açık toplama yok." else "${flow.title} kuyruğunda açık toplama yok.") }
         }
     }
 
@@ -417,7 +441,11 @@ private fun ActivePicksTab() {
 
     var itemDocs by remember { mutableStateOf<Pair<String, Set<String>>?>(null) }
     val sel = selected
-    if (sel != null) { GuidedPickDocument(no = sel, onBack = { selected = null; load() }); return }
+    if (sel != null) {
+        if (usesPartialPick()) DkcPickDocument(no = sel, onBack = { selected = null; load() })
+        else GuidedPickDocument(no = sel, onBack = { selected = null; load() })
+        return
+    }
 
     DocListScanHandler(
         enabled = true,
@@ -1819,6 +1847,8 @@ private fun PickListCard(
     owner: PickOwner,
     onOpen: () -> Unit,
     onTake: () -> Unit,
+    shortSource: Boolean = false,
+    items: List<String> = emptyList(),
 ) {
     val assigned = d.optString("assignedUserId").trim()
     val pct = d.optInt("percentComplete").coerceIn(0, 100)
@@ -1842,6 +1872,14 @@ private fun PickListCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 // Atama bilgisi artık alttaki rozette — burada tekrar edilmiyor.
+                // Tek kuyrukta hangi siparişten / iş emrinden çekildiği ve ürünler kartta görünür.
+                if (shortSource) pickSourceNumbers(d).takeIf { it.isNotBlank() }?.let { source ->
+                    Text(source, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PickAccent)
+                }
+                items.take(3).forEach { item ->
+                    Text(item, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                if (items.size > 3) Text("+${items.size - 3} ürün", fontSize = 12.sp, color = Color.Gray)
                 Text(
                     "📍 ${rawValue(d, "locationCode").ifBlank { "—" }}",
                     fontSize = 11.sp, color = Color.Gray,

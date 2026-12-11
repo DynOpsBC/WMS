@@ -20,6 +20,9 @@ enum class TenantFeature {
 
     /** Üretim çıktısı kutularını palete koyma. Element 4'te karar verilmedi: kapalı. */
     OutputBoxPallet,
+
+    /** DKC'nin parçalı toplaması: tek kuyruk, satıra miktar girilir, girilen kadar kaydedilir. */
+    PartialPick,
 }
 
 fun hasFeature(feature: TenantFeature, flavor: String = BuildConfig.FLAVOR): Boolean = when {
@@ -29,6 +32,11 @@ fun hasFeature(feature: TenantFeature, flavor: String = BuildConfig.FLAVOR): Boo
     flavor.equals("kitoko", ignoreCase = true) -> when (feature) {
         TenantFeature.ProductionOutput -> false
         TenantFeature.OutputBoxPallet -> false
+        // 11 Ara 2026, kullanıcı kararı: toplama DKC ile aynı.
+        TenantFeature.PartialPick -> true
     }
     else -> false
 }
+
+/** Ana menüde "Paketleme" kutusu. Element 4'te kullanılmıyor (11 Ara 2026, kullanıcı kararı). */
+fun showsPackingTile(flavor: String = BuildConfig.FLAVOR): Boolean = !flavor.equals("kitoko", ignoreCase = true)

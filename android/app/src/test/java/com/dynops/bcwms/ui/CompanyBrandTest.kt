@@ -18,6 +18,15 @@ class CompanyBrandTest {
     }
 
     @Test
+    fun `Element 4 shows its own logo`() {
+        assertEquals(CompanyBrand.ELEMENT4, resolveCompanyBrand("Element 4 Dizayn Müh. End. A.Ş", "kitoko"))
+        assertEquals(CompanyBrand.ELEMENT4, resolveCompanyBrand("Element4 - Sandbox Eğitim ve Test", "kitoko"))
+        assertEquals(CompanyBrand.ELEMENT4, resolveCompanyBrand("", "kitoko"))
+        assertEquals(CompanyBrand.DEFAULT, resolveCompanyBrand("Kitoko Aydınlatma ve Müh. A.Ş.", "kitoko"))
+        assertEquals(CompanyBrand.DEFAULT, resolveCompanyBrand("Element 4 Dizayn", "emu"))
+    }
+
+    @Test
     fun `emu flavor never inherits customer logos`() {
         assertEquals(CompanyBrand.DEFAULT, resolveCompanyBrand("", "emu"))
         assertEquals(CompanyBrand.DEFAULT, resolveCompanyBrand("BADE NATURAL", "emu"))

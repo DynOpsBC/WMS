@@ -50,6 +50,12 @@ enum class CompanyBrand(
         secondary = Color(0xFFA4203B),
         logoRes = R.drawable.logo_pim_grup,
     ),
+    ELEMENT4(
+        shortName = "Element 4",
+        primary = Color(0xFF255BA9),
+        secondary = Color(0xFF1B427C),
+        logoRes = R.drawable.logo_element4,
+    ),
     DEFAULT(
         shortName = "WMS",
         primary = Color(0xFF6C5CE7),
@@ -72,6 +78,10 @@ fun resolveCompanyBrand(companyName: String, flavor: String = ""): CompanyBrand 
         "PIM" in normalized -> CompanyBrand.PIM
         "BS GROUP" in normalized || "BSGROUP" in normalized || "BS GRUP" in normalized -> CompanyBrand.BS
         companyName.isBlank() && flavor.equals("bade", ignoreCase = true) -> CompanyBrand.BADE
+        // Element 4 (11 Ara 2026): şirket adı Element 4 ise ya da Kitoko/Element 4 paketinde
+        // henüz şirket seçilmediyse (giriş ekranı) Element 4 logosu ve rengi görünür.
+        "ELEMENT" in normalized -> CompanyBrand.ELEMENT4
+        companyName.isBlank() && flavor.equals("kitoko", ignoreCase = true) -> CompanyBrand.ELEMENT4
         else -> CompanyBrand.DEFAULT
     }
 }

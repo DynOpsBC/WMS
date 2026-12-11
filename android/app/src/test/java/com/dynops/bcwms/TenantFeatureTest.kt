@@ -33,9 +33,23 @@ class TenantFeatureTest {
         assertFalse(Screen.ProductionOutput in screens)
         assertFalse(Screen.ProductionOutput in operatorHomeScreens("kitoko", includeAdminTestTools = true))
         assertTrue(Screen.Production in screens)
-        // Element 4 menüsü DKC partisinden önceki haliyle aynı: BADE menüsü + Projeye Çıkış.
+        // Element 4 menüsü: BADE menüsü + Projeye Çıkış, Paketleme hariç (11 Ara 2026).
         assertEquals(emptySet<Screen>(), screens - operatorHomeScreens("bade") - Screen.ProjectIssue)
+        assertEquals(setOf(Screen.Packing), operatorHomeScreens("bade") - screens)
         assertFalse(Screen.HierarchicalLP in screens)
+    }
+
+    @Test
+    fun `Element 4 picks like DKC and has no packing tile`() {
+        // 11 Ara 2026 (kullanıcı kararı): toplama DKC'deki parçalı toplama, Paketleme kutusu yok.
+        assertTrue(hasFeature(TenantFeature.PartialPick, "kitoko"))
+        assertTrue(hasFeature(TenantFeature.PartialPick, "emu"))
+        assertFalse(hasFeature(TenantFeature.PartialPick, "bade"))
+        assertFalse(Screen.Packing in operatorHomeScreens("kitoko"))
+        assertFalse(Screen.Packing in operatorHomeScreens("kitoko", includeAdminTestTools = true))
+        assertTrue(Screen.Packing in operatorHomeScreens("bade"))
+        assertTrue(Screen.Packing in operatorHomeScreens("emu"))
+        assertTrue(Screen.Picking in operatorHomeScreens("kitoko"))
     }
 
     @Test

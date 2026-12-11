@@ -372,7 +372,9 @@ internal fun operatorHomeScreens(flavor: String, includeAdminTestTools: Boolean 
     val projectIssue = if (flavor.equals("kitoko", ignoreCase = true)) emptySet() else setOf(Screen.ProjectIssue)
     // Üretim Çıktısı (DKC ekranı) yalnız özelliği açık müşterilerde: DKC. Kitoko/Element4'te 4 Ara 2026'da kapatıldı.
     val productionOutput = if (hasFeature(TenantFeature.ProductionOutput, flavor)) emptySet() else setOf(Screen.ProductionOutput)
-    return operatorHomeScreensBase(flavor, includeAdminTestTools) - projectIssue - productionOutput
+    // Element 4 (11 Ara 2026): Paketleme kutusu yok.
+    val packing = if (showsPackingTile(flavor)) emptySet() else setOf(Screen.Packing)
+    return operatorHomeScreensBase(flavor, includeAdminTestTools) - projectIssue - productionOutput - packing
 }
 
 private fun operatorHomeScreensBase(flavor: String, includeAdminTestTools: Boolean): Set<Screen> {
