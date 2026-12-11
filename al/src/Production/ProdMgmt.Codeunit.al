@@ -752,9 +752,153 @@ codeunit 72048 "DOPSWHS Prod Mgmt"
         ItemJournalLine.Validate(Quantity, Qty);
         ItemJournalLine."DOPSWHS LP No." := LpNo;
         ItemJournalLine."Package No." := LpNo;
-        ItemJournalLine."Lot No." := LotNo;
-        ItemJournalLine."Serial No." := SerialNo;
         ItemJournalLine.Insert(true);
+        // BADE (11 Ara 2026, RLO.B101044): lot satıra doğrudan yazılınca BC "You must assign a lot
+        // number" der; lotlu maddede izleme kaydı (Prospect) gerekir. Lot verilmediyse sarfiyat
+        // gözündeki lotlardan son kullanma tarihi en yakın olandan başlayarak dağıtılır.
+        AddConsumptionTracking(ItemJournalLine, LotNo, SerialNo);
+    end;
+
+    local procedure AddConsumptionTracking(var ItemJournalLine: Record "Item Journal Line"; LotNo: Code[50]; SerialNo: Code[50])
+    var
+        Item: Record Item;
+        ItemTrackingCode: Record "Item Tracking Code";
+        WarehouseEntry: Record "Warehouse Entry";
+        LotQty: Dictionary of [Code[50], Decimal];
+        LotExpiry: Dictionary of [Code[50], Date];
+        Lots: List of [Code[50]];
+        Lot: Code[50];
+        BestLot: Code[50];
+        Remaining: Decimal;
+        Portion: Decimal;
+        Available: Decimal;
+        i: Integer;
+        j: Integer;
+        LotTracked: Boolean;
+        SerialTracked: Boolean;
+    begin
+        if not Item.Get(ItemJournalLine."Item No.") then
+            exit;
+        if Item."Item Tracking Code" = '' then
+            exit;
+        if not ItemTrackingCode.Get(Item."Item Tracking Code") then
+            exit;
+        LotTracked := ItemTrackingCode."Lot Specific Tracking" or ItemTrackingCode."Lot Manuf. Outbound Tracking";
+        SerialTracked := ItemTrackingCode."SN Specific Tracking" or ItemTrackingCode."SN Manuf. Outbound Tracking";
+        if not (LotTracked or SerialTracked) then
+            exit;
+
+        if (LotNo <> '') or (SerialNo <> '') or not LotTracked then begin
+            if SerialTracked and (SerialNo = '') then
+                Error('%1 maddesi seri numarası takipli; sarfiyat için seri numarasını girin.', ItemJournalLine."Item No.");
+            if LotTracked and (LotNo = '') then
+                Error('%1 maddesi lot takipli; sarfiyat için lot numarasını girin.', ItemJournalLine."Item No.");
+            InsertConsumptionTracking(ItemJournalLine, LotNo, SerialNo, ItemJournalLine."Quantity (Base)");
+            exit;
+        end;
+
+        // Lot verilmedi: sarfiyat gözündeki lotlu stok (ambar girişleri) üzerinden dağıt.
+        if ItemJournalLine."Bin Code" = '' then
+            Error('%1 maddesi lot takipli; sarfiyat için lot numarasını veya depo gözünü girin.', ItemJournalLine."Item No.");
+        WarehouseEntry.SetRange("Location Code", ItemJournalLine."Location Code");
+        WarehouseEntry.SetRange("Bin Code", ItemJournalLine."Bin Code");
+        WarehouseEntry.SetRange("Item No.", ItemJournalLine."Item No.");
+        WarehouseEntry.SetRange("Variant Code", ItemJournalLine."Variant Code");
+        WarehouseEntry.SetFilter("Lot No.", '<>%1', '');
+        if WarehouseEntry.FindSet() then
+            repeat
+                if LotQty.ContainsKey(WarehouseEntry."Lot No.") then
+                    LotQty.Set(WarehouseEntry."Lot No.", LotQty.Get(WarehouseEntry."Lot No.") + WarehouseEntry."Qty. (Base)")
+                else begin
+                    LotQty.Add(WarehouseEntry."Lot No.", WarehouseEntry."Qty. (Base)");
+                    LotExpiry.Add(WarehouseEntry."Lot No.", WarehouseEntry."Expiration Date");
+                    Lots.Add(WarehouseEntry."Lot No.");
+                end;
+                if (WarehouseEntry."Expiration Date" <> 0D) and
+                   ((LotExpiry.Get(WarehouseEntry."Lot No.") = 0D) or (WarehouseEntry."Expiration Date" < LotExpiry.Get(WarehouseEntry."Lot No.")))
+                then
+                    LotExpiry.Set(WarehouseEntry."Lot No.", WarehouseEntry."Expiration Date");
+            until WarehouseEntry.Next() = 0;
+
+        // Son kullanma tarihi en yakın lot önce (tarihsizler sona), eşitse lot numarası sırası.
+        for i := 1 to Lots.Count() - 1 do
+            for j := i + 1 to Lots.Count() do
+                if LotBefore(Lots.Get(j), Lots.Get(i), LotExpiry) then begin
+                    BestLot := Lots.Get(i);
+                    Lots.Set(i, Lots.Get(j));
+                    Lots.Set(j, BestLot);
+                end;
+
+        Remaining := ItemJournalLine."Quantity (Base)";
+        foreach Lot in Lots do
+            if Remaining > 0 then begin
+                Available := LotQty.Get(Lot);
+                if Available > 0 then begin
+                    Portion := Available;
+                    if Portion > Remaining then
+                        Portion := Remaining;
+                    InsertConsumptionTracking(ItemJournalLine, Lot, '', Portion);
+                    Remaining -= Portion;
+                end;
+            end;
+        if Remaining > 0 then
+            Error(
+                '%1 maddesi lot takipli ve %2 gözünde sarfiyat için yeterli lotlu stok yok (eksik %3). Lot numarasını girin veya bileşeni bu göze toplayın.',
+                ItemJournalLine."Item No.", ItemJournalLine."Bin Code", Remaining);
+    end;
+
+    local procedure LotBefore(LotA: Code[50]; LotB: Code[50]; LotExpiry: Dictionary of [Code[50], Date]): Boolean
+    var
+        ExpA: Date;
+        ExpB: Date;
+    begin
+        ExpA := LotExpiry.Get(LotA);
+        ExpB := LotExpiry.Get(LotB);
+        if ExpA <> ExpB then begin
+            if ExpA = 0D then
+                exit(false);
+            if ExpB = 0D then
+                exit(true);
+            exit(ExpA < ExpB);
+        end;
+        exit(LotA < LotB);
+    end;
+
+    local procedure InsertConsumptionTracking(var ItemJournalLine: Record "Item Journal Line"; LotNo: Code[50]; SerialNo: Code[50]; QtyBase: Decimal)
+    var
+        TempReservEntry: Record "Reservation Entry" temporary;
+        CreatedEntry: Record "Reservation Entry";
+        CreateReservEntry: Codeunit "Create Reserv. Entry";
+        Qty: Decimal;
+    begin
+        if QtyBase <= 0 then
+            exit;
+        Qty := QtyBase;
+        if ItemJournalLine."Qty. per Unit of Measure" <> 0 then
+            Qty := Round(QtyBase / ItemJournalLine."Qty. per Unit of Measure", 0.00001);
+        TempReservEntry."Lot No." := LotNo;
+        TempReservEntry."Serial No." := SerialNo;
+        CreateReservEntry.SetQtyToHandleAndInvoice(QtyBase, QtyBase);
+        CreateReservEntry.CreateReservEntryFor(
+            Database::"Item Journal Line", ItemJournalLine."Entry Type".AsInteger(),
+            ItemJournalLine."Journal Template Name", ItemJournalLine."Journal Batch Name", 0,
+            ItemJournalLine."Line No.", ItemJournalLine."Qty. per Unit of Measure",
+            Qty, QtyBase, TempReservEntry);
+        CreateReservEntry.CreateEntry(
+            ItemJournalLine."Item No.", ItemJournalLine."Variant Code", ItemJournalLine."Location Code",
+            ItemJournalLine.Description, 0D, ItemJournalLine."Posting Date", 0, Enum::"Reservation Status"::Prospect);
+        CreatedEntry.SetRange("Source Type", Database::"Item Journal Line");
+        CreatedEntry.SetRange("Source ID", ItemJournalLine."Journal Template Name");
+        CreatedEntry.SetRange("Source Batch Name", ItemJournalLine."Journal Batch Name");
+        CreatedEntry.SetRange("Source Ref. No.", ItemJournalLine."Line No.");
+        CreatedEntry.SetRange("Lot No.", LotNo);
+        CreatedEntry.SetRange("Serial No.", SerialNo);
+        if CreatedEntry.FindLast() then
+            if CreatedEntry."Qty. to Handle (Base)" <> CreatedEntry."Quantity (Base)" then begin
+                CreatedEntry."Qty. to Handle (Base)" := CreatedEntry."Quantity (Base)";
+                CreatedEntry."Qty. to Invoice (Base)" := CreatedEntry."Quantity (Base)";
+                CreatedEntry.Modify();
+            end;
     end;
 
     local procedure ResolveLpTracking(LpNo: Code[20]; ItemNo: Code[20]; ConsumptionBin: Code[20]; var LotNo: Code[50]; var SerialNo: Code[50])
