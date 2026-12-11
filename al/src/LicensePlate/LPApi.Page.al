@@ -291,7 +291,17 @@ page 72088 "DOPSWHS LP API"
     procedure moveToBin(targetBinCode: Code[20]; userId: Code[50])
     var
         LPMgt: Codeunit "DOPSWHS LP Management";
+        OutputPallet: Codeunit "DOPSWHS Output Pallet Mgmt";
     begin
+        // Palet (DKC'den, 11 Ara 2026): içinde kutu LP'leri olan LP taşınırken kutuların
+        // açık yerleştirmeleri hedef rafa kaydedilir (Commit içeren standart kayıt), kutular
+        // ve palet birlikte taşınır. Terminal bu desteği resolveCurrent "palletPutAway"
+        // alanından öğrenir (bkz. App Profile Mgmt).
+        if OutputPallet.HasChildren(Rec."No.") then begin
+            OutputPallet.MovePalletChecked(Rec, targetBinCode, userId);
+            Rec.Get(Rec."No.");
+            exit;
+        end;
         LPMgt.MoveToBin(Rec, targetBinCode, userId);
         Rec.Get(Rec."No.");
     end;

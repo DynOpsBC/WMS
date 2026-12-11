@@ -100,6 +100,11 @@ codeunit 72265 "DOPSWHS App Profile Mgmt"
         // BADE (16 Eyl 2026): mal kabul etiketi elle mi basılır. Alan yoksa
         // (eski BC) terminal false varsayar = kayıtla otomatik baskı.
         Json.Append(StrSubstNo('"manualReceiptLabelPrint":%1,', BoolTxt(ManualReceiptLabelPrintFromSetup())));
+        // Element 4 (11 Ara 2026): bu paketteki licensePlates.moveToBin, içinde kutu LP'leri
+        // olan paleti kutularının yerleştirmeleriyle birlikte taşır ("Palet Yerleştir").
+        // Eylem eski paketlerde de vardır ama paletin yalnız başlığını taşır; terminal farkı
+        // bu alandan anlar. Alan yoksa (eski BC) terminal Palet Yerleştir'i göstermez.
+        Json.Append('"palletPutAway":true,');
         Json.Append('"visibleModules":[');
         AppendVisibleModules(Json, Profile."Config Code");
         Json.Append('],');
